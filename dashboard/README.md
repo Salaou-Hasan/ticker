@@ -9,6 +9,7 @@ npm run typecheck
 npm run build
 ```
 
-Point it at the local metrics API (`python serve_api.py` → `http://localhost:8000/metrics`),
-or set `NEXT_PUBLIC_API_URL` at build time. You can also paste a different endpoint in
-the Data source card or load a local `metrics.json` file without a server.
+The browser polls the same-origin `/api/metrics` route, which proxies the upstream
+metrics API server-side. Set `METRICS_API_URL` (defaults to
+`http://127.0.0.1:8000/metrics`) to point it at the local `python serve_api.py`
+or a public tunnel; the upstream URL is never exposed to the browser.

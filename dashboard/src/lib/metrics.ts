@@ -48,14 +48,14 @@ export type MetricsResponse = {
   samples?: EvalSample[] | null;
 };
 
-export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/metrics";
+// Same-origin proxy route; the upstream metrics URL stays server-side.
+export const API_URL = "/api/metrics";
 
 export async function fetchMetrics(
   url: string,
   signal?: AbortSignal
 ): Promise<MetricsResponse> {
-  const res = await fetch(url, { mode: "cors", cache: "no-store", signal });
+  const res = await fetch(url, { cache: "no-store", signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }

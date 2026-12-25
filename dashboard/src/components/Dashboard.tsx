@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
 } from "react";
 import { API_URL, fetchMetrics, type Metric, type MetricsResponse } from "@/lib/metrics";
 import { compact, lastAndDelta, nf, sci } from "@/lib/format";
@@ -199,36 +198,22 @@ function errText(e: unknown, fallback: string): string {
 }
 
 export default function Dashboard() {
-  const [endpoint, setEndpoint] = useState(API_URL);
-  const [input, setInput] = useState(API_URL);
-  const [ready, setReady] = useState(false);
   const [data, setData] = useState<MetricsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [polling, setPolling] = useState(true);
-  const [reloadNonce, setReloadNonce] = useState(0);
   const [smoothing, setSmoothing] = useState(0);
   const [logScale, setLogScale] = useState(false);
   const [tab, setTab] = useState("overview");
   const [utc, setUtc] = useState("");
-  const fileInput = useRef<HTMLInputElement>(null);
 
-  const endpointRef = useRef(API_URL);
   const inFlightRef = useRef<AbortController | null>(null);
   const lastStepRef = useRef(0);
-  const activeEndpointRef = useRef("");
   const loadRef = useRef<() => Promise<void>>(async () => {});
 
   const load = useCallback(async () => {
-    const base = endpointRef.current.trim();
-    if (!base) return;
     if (inFlightRef.current) return;
-    if (base !== activeEndpointRef.current) {
-      activeEndpointRef.current = base;
-      lastStepRef.current = 0;
-    }
-    let url = base;
+    let url = API_URL;
     if (lastStepRef.current > 0) {
-      url += (url.includes("?") ? "&" : "?") + "since=" + lastStepRef.current;
+      url += "?since=" + lastStepRef.current;
     }
     const ctrl = new AbortController();
     inFlightRef.current = ctrl;
@@ -275,33 +260,8 @@ export default function Dashboard() {
     loadRef.current = load;
   }, [load]);
 
-  // Restore a saved endpoint after hydration (localStorage is unavailable during SSR).
-  useEffect(() => {
-    let initial = API_URL;
-    try {
-      const savedDefault = localStorage.getItem("defaultEndpoint");
-      const savedEndpoint = localStorage.getItem("endpoint");
-      initial =
-        savedDefault && savedDefault !== API_URL
-          ? API_URL
-          : savedEndpoint || API_URL;
-      if (savedDefault !== API_URL) {
-        localStorage.setItem("defaultEndpoint", API_URL);
-        localStorage.setItem("endpoint", initial);
-      }
-    } catch {
-      // ignore storage errors (private mode etc)
-    }
-    endpointRef.current = initial;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setEndpoint(initial);
-    setInput(initial);
-    setReady(true);
-  }, []);
-
   // Poll once per second, pausing while the tab is hidden.
   useEffect(() => {
-    if (!ready || !polling) return;
     let timer: number | undefined;
 
     const arm = () => {
@@ -329,7 +289,7 @@ export default function Dashboard() {
       inFlightRef.current = null;
       ctrl?.abort();
     };
-  }, [ready, polling, endpoint, reloadNonce, load]);
+  }, [load]);
 
   useEffect(() => {
     const tick = () => setUtc(new Date().toISOString().slice(11, 19) + " UTC");
@@ -337,53 +297,6 @@ export default function Dashboard() {
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, []);
-
-  function connect() {
-    const v = input.trim();
-    if (!v) return;
-    const ctrl = inFlightRef.current;
-    inFlightRef.current = null;
-    ctrl?.abort();
-    lastStepRef.current = 0;
-    activeEndpointRef.current = "";
-    endpointRef.current = v;
-    setEndpoint(v);
-    try {
-      localStorage.setItem("endpoint", v);
-      localStorage.setItem("defaultEndpoint", API_URL);
-    } catch {
-      // ignore storage errors
-    }
-    setPolling(true);
-    setReloadNonce((n) => n + 1);
-  }
-
-  async function loadFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as MetricsResponse;
-      if (!parsed || typeof parsed !== "object") {
-        throw new Error("invalid metrics file");
-      }
-      const history = [
-        ...(Array.isArray(parsed.history) ? parsed.history : []),
-      ].sort((a, b) => a.step - b.step);
-      const next = { ...parsed, history };
-      lastStepRef.current = next.latest?.step ?? next.step ?? 0;
-      setData(next);
-      setError(null);
-      setPolling(false);
-      const ctrl = inFlightRef.current;
-      inFlightRef.current = null;
-      ctrl?.abort();
-    } catch (err: unknown) {
-      setError(errText(err, "invalid file"));
-    } finally {
-      e.target.value = "";
-    }
-  }
 
   const history = useMemo(() => data?.history ?? [], [data]);
   const latest = data?.latest ?? null;
@@ -442,7 +355,6 @@ export default function Dashboard() {
     { id: "overview", label: "overview" },
     { id: "metrics", label: "metrics" },
     { id: "steps", label: "steps" },
-    { id: "data", label: "data" },
   ];
 
   return (
@@ -515,7 +427,7 @@ export default function Dashboard() {
           <div className="warn-bar">
             <span className="warn-dot" />
             Can&apos;t reach the metrics endpoint ({error}). Showing the last data.
-            {polling ? " Retrying every second." : ""}
+            Retrying every second.
           </div>
         )}
 
@@ -523,9 +435,8 @@ export default function Dashboard() {
           <div className="empty-card">
             <div className="empty-title">waiting for metrics</div>
             <div className="empty-sub">
-              Connect to the metrics endpoint or load a metrics.json file below.
-              <br />
-              Local: python serve_api.py → http://localhost:8000/metrics
+              The dashboard updates automatically once training is live.
+              {error && <div className="err">{error}</div>}
             </div>
           </div>
         ) : (
@@ -813,50 +724,10 @@ export default function Dashboard() {
             </div>
           </>
         )}
-
-        <div id="data" className="anchor" />
-        <div className="section-head">
-          <h2>Data source</h2>
-          <span className="sub">
-            Connect to a metrics endpoint or load a local metrics.json file
-          </span>
-        </div>
-        <div className="source-card">
-          <div className="source-row">
-            <input
-              type="text"
-              placeholder="Metrics endpoint URL"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") connect();
-              }}
-            />
-            <div className="source-actions">
-              <button type="button" onClick={connect}>
-                {polling ? "Reconnect" : "Connect"}
-              </button>
-              <input
-                ref={fileInput}
-                type="file"
-                accept="application/json,.json"
-                style={{ display: "none" }}
-                onChange={loadFile}
-              />
-              <button type="button" onClick={() => fileInput.current?.click()}>
-                Load file
-              </button>
-            </div>
-          </div>
-
-          {error && <div className="err">{error}</div>}
-        </div>
       </main>
 
       <div className="footer-note">
-        {polling
-          ? "polling every 1s · new steps only · live from the training loop"
-          : "file mode · live polling paused"}
+        polling every 1s · new steps only · live from the training loop
       </div>
     </div>
   );

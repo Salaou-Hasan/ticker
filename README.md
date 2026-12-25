@@ -55,10 +55,11 @@ Run the dashboard locally:
 python serve_api.py   # serves /metrics and /generate on :8000 (127.0.0.1)
 cd dashboard && npm install && npm run dev
 ```
-Open `http://localhost:3000`, paste `http://localhost:8000/metrics`, click Connect.
-You can also load a local `metrics.json` with **Load file** when no API is running.
-The dashboard polls once per second using partial `?since=<step>` updates and pauses
-while the browser tab is hidden.
+Open `http://localhost:3000`. The browser polls the same-origin `/api/metrics`
+proxy, which forwards to `METRICS_API_URL` server-side (default
+`http://127.0.0.1:8000/metrics`), so the upstream URL is never exposed in the UI
+or browser bundle. The dashboard polls once per second using partial
+`?since=<step>` updates and pauses while the browser tab is hidden.
 
 While Kaggle trains:
 ```bash
@@ -76,13 +77,15 @@ python live_sync.py
 CKPT=best.pt python serve_api.py
 _tools/cloudflared.exe tunnel --url http://127.0.0.1:8000 --no-autoupdate
 ```
-If the tunnel URL changes, redeploy with:
+If the tunnel URL changes, update the server-side environment variable and redeploy:
 ```bash
 cd dashboard
-vercel deploy --prod --yes -b NEXT_PUBLIC_API_URL=https://<new-tunnel-host>/metrics
+vercel env update METRICS_API_URL production --value https://<new-tunnel-host>/metrics --yes
+vercel deploy --prod --yes
 ```
-or run `NEXT_PUBLIC_API_URL=https://<new-tunnel-host>/metrics ./deploy_dashboard.sh`.
-`NEXT_PUBLIC_API_URL` is baked into the client build, so rebuild/redeploy when it changes.
+or run `METRICS_API_URL=https://<new-tunnel-host>/metrics ./deploy_dashboard.sh`.
+The upstream URL is only used by the server-side `/api/metrics` proxy; it is not
+baked into the client bundle and is never shown on the dashboard.
 `/metrics` is public. `/generate` works only from localhost loopback and returns `403` through the tunnel.
 
 ## Tests & Build
