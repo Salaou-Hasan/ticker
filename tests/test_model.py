@@ -59,6 +59,55 @@ def test_no_valid_targets():
     assert torch.isfinite(loss)
 
 
+def test_loss_only_path_matches_logits_path():
+    torch.manual_seed(3)
+    m = tiny_model()
+    x = torch.randint(0, 32, (2, 8))
+    y = torch.randint(0, 32, (2, 8))
+    mask = torch.zeros(2, 8)
+    mask[:, 5:] = 1
+    for use_mask in (False, True):
+        logits, loss_ref, _ = m(x, y, loss_mask=mask if use_mask else None)
+        _, loss_fast, _ = m(x, y, loss_mask=mask if use_mask else None, return_logits=False)
+        assert loss_fast is not None
+        assert torch.allclose(loss_fast, loss_ref.detach(), atol=1e-5, rtol=1e-4)
+        loss_ref.backward()
+        ref_grads = {n: p.grad.detach().clone() for n, p in m.named_parameters() if p.grad is not None}
+        m.zero_grad(set_to_none=True)
+        _, loss_fast, _ = m(x, y, loss_mask=mask if use_mask else None, return_logits=False)
+        loss_fast.backward()
+        for n, p in m.named_parameters():
+            assert p.grad is not None
+            assert torch.allclose(p.grad, ref_grads[n], atol=1e-5, rtol=1e-4), n
+        m.zero_grad(set_to_none=True)
+
+
+def test_loss_mask_isolated_in_loss_only_path():
+    torch.manual_seed(5)
+    m = tiny_model()
+    x = torch.randint(0, 32, (2, 8))
+    y1 = torch.randint(0, 32, (2, 8))
+    y2 = y1.clone()
+    y2[:, :4] = (y2[:, :4] + 1) % 32
+    mask = torch.ones(2, 8)
+    mask[:, :4] = 0
+    _, loss_1, _ = m(x, y1, loss_mask=mask, return_logits=False)
+    _, loss_2, _ = m(x, y2, loss_mask=mask, return_logits=False)
+    assert torch.allclose(loss_1, loss_2)
+
+
+def test_zero_mask_loss_only_backprops_to_all_params():
+    m = tiny_model()
+    x = torch.randint(0, 32, (2, 8))
+    y = torch.randint(0, 32, (2, 8))
+    mask = torch.zeros(2, 8)
+    _, loss, _ = m(x, y, loss_mask=mask, return_logits=False)
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert all(p.grad is not None for p in m.parameters())
+    assert all(torch.count_nonzero(p.grad) == 0 for p in m.parameters())
+
+
 def test_generation_stop():
     m = tiny_model()
     m.eval()

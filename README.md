@@ -1,11 +1,11 @@
 # Ticker — From-Scratch Conversational AI (Kaggle T4 x2 + Next.js Dashboard)
 
-Two-stage GPT (~114M params with SwiGLU `2048`, QK-Norm, FP32 RMSNorm, padded vocab `50304`, `BLOCK_SIZE=1024`)
+Two-stage GPT (~114M params with SwiGLU `2048`, QK-Norm, padded vocab `50304`, `BLOCK_SIZE=1024`; fused/chunked linear cross-entropy, fp16 residual stream, dropout=0)
 trained from random weights on Kaggle free GPUs (`Tesla T4 x2`).
 Live training metrics and eval samples are viewed in a Next.js dashboard.
 
 ## Architecture & Pipeline Upgrades
-- `RMSNorm` computed in FP32 (stable under T4 `fp16` autocast)
+- `RMSNorm` with fp32 internal accumulation for fp16 inputs (stable under T4 `fp16` autocast)
 - QK-Norm before RoPE, residual output projection scaling (`0.02 / sqrt(2 * n_layer)`)
 - SwiGLU `hidden=2048` (`8/3 * 768`), GQA (`12Q / 4KV`), SDPA flash attention
 - Padded vocabulary `50304` (multiple of 64 for Tensor Core alignment)

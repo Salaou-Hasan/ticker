@@ -23,7 +23,7 @@ N_KV_HEAD = 4
 N_EMBD = 768
 MLP_HIDDEN = 2048  # ~8/3 * N_EMBD, rounded to multiple of 64 for SwiGLU
 BLOCK_SIZE = 1024
-DROPOUT = 0.1
+DROPOUT = 0.0
 VOCAB_SIZE = pad_vocab_size(RAW_VOCAB_SIZE, 64)  # 50304 for Tensor Core alignment
 QK_NORM = True
 ROPE_BASE = 10000.0
@@ -33,9 +33,9 @@ GRAD_CHECKPOINT = False
 PRETRAIN_MAX_TOKENS = 200_000_000
 PRETRAIN_512_STEPS = 4000
 PRETRAIN_1024_STEPS = 1000
-PRETRAIN_512_BATCH_SIZE = 16   # per GPU at block=512
-PRETRAIN_1024_BATCH_SIZE = 8   # per GPU at block=1024 (same tokens/step)
-GRAD_ACCUM = 8
+PRETRAIN_512_BATCH_SIZE = 32   # per GPU at block=512 (fused CE frees logits memory)
+PRETRAIN_1024_BATCH_SIZE = 16  # per GPU at block=1024 (same tokens/step)
+GRAD_ACCUM = 4                 # 32x4x512x2 = 16x4x1024x2 = 131,072 tokens/step
 PRETRAIN_512_LR = 6e-4
 PRETRAIN_512_MIN_LR = 1.5e-4
 PRETRAIN_512_WARMUP_STEPS = 300

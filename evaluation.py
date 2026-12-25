@@ -92,7 +92,7 @@ def eval_loss_deterministic(model, batches, device, use_cuda=False, loss_mode="a
         y = y.to(device, non_blocking=use_cuda)
         mask = m.to(device, non_blocking=use_cuda) if (loss_mode == "assistant_only" and m is not None) else None
         with amp_ctx:
-            _, loss, _ = model(x, y, loss_mask=mask, doc_ids=d)
+            _, loss, _ = model(x, y, loss_mask=mask, doc_ids=d, return_logits=False)
         losses.append(float(loss.item()))
     return sum(losses) / len(losses)
 

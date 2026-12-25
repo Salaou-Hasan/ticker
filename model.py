@@ -7,14 +7,159 @@ from torch.utils.checkpoint import checkpoint
 
 _HAS_F_RMS_NORM = hasattr(F, "rms_norm")
 
+try:
+    from cut_cross_entropy import linear_cross_entropy as _cce_linear_cross_entropy
+except Exception:
+    _cce_linear_cross_entropy = None
+
+_CCE_ENABLED = False
+CE_CHUNK_SIZE = 2048
+
+
+def _autocast_float_dtype():
+    try:
+        enabled = torch.is_autocast_enabled("cuda")
+    except TypeError:
+        enabled = torch.is_autocast_enabled()
+    if not enabled:
+        return None
+    try:
+        dtype = torch.get_autocast_dtype("cuda")
+    except Exception:
+        try:
+            dtype = torch.get_autocast_gpu_dtype()
+        except Exception:
+            dtype = torch.float16
+    return dtype if dtype in (torch.float16, torch.bfloat16) else None
+
 
 def rms_norm(x, weight, eps=1e-6):
-    # Compute variance and rsqrt in fp32 for numerical stability under fp16 autocast (T4).
+    # F.rms_norm accumulates internally in fp32 for half inputs on CUDA, so we
+    # avoid full-size fp32 copies while staying numerically stable on T4.
     if _HAS_F_RMS_NORM:
-        return F.rms_norm(x.float(), (x.shape[-1],), weight.float(), eps).to(x.dtype)
+        w = weight if weight.dtype == x.dtype else weight.to(x.dtype)
+        return F.rms_norm(x, (x.shape[-1],), w, eps)
     x_fp32 = x.float()
     normed = x_fp32 * torch.rsqrt(x_fp32.pow(2).mean(-1, keepdim=True) + eps)
-    return normed.to(x.dtype) * weight
+    return normed.to(x.dtype) * weight.to(x.dtype)
+
+
+class _ChunkedLinearCrossEntropy(torch.autograd.Function):
+    """Exact linear+CE with chunked logits and recomputation in backward.
+
+    Avoids materializing the full [tokens, vocab] fp16 logits and fp32 CE
+    intermediates at once. Used only when cut_cross_entropy is unavailable.
+    """
+
+    @staticmethod
+    def forward(ctx, x, weight, targets, chunk_size, compute_dtype):
+        N = x.shape[0]
+        w = weight.to(compute_dtype) if weight.dtype != compute_dtype else weight
+        total_loss = x.new_zeros((), dtype=torch.float32)
+        total = max(1, N)
+        for start in range(0, N, chunk_size):
+            e = x[start:start + chunk_size]
+            if e.dtype != compute_dtype:
+                e = e.to(compute_dtype)
+            t = targets[start:start + chunk_size]
+            logits = F.linear(e, w)
+            total_loss = total_loss + F.cross_entropy(logits.float(), t, reduction="sum")
+        loss = total_loss / total
+        ctx.save_for_backward(x, weight, targets)
+        ctx.chunk_size = int(chunk_size)
+        ctx.compute_dtype = compute_dtype
+        ctx.total = total
+        return loss
+
+    @staticmethod
+    def backward(ctx, grad_out):
+        x, weight, targets = ctx.saved_tensors
+        N, D = x.shape
+        V = weight.shape[0]
+        dtype = ctx.compute_dtype
+        chunk_size = ctx.chunk_size
+        w = weight.to(dtype) if weight.dtype != dtype else weight
+        grad_x = torch.empty_like(x)
+        grad_w = torch.zeros((V, D), device=weight.device, dtype=torch.float32)
+        scale = grad_out.float() / ctx.total
+        for start in range(0, N, chunk_size):
+            end = min(start + chunk_size, N)
+            t = targets[start:end]
+            e = x[start:end]
+            if e.dtype != dtype:
+                e = e.to(dtype)
+            logits = F.linear(e, w)
+            probs = torch.softmax(logits.float(), dim=-1)
+            probs[torch.arange(t.numel(), device=probs.device), t] -= 1.0
+            probs.mul_(scale)
+            g = probs.to(dtype)
+            grad_x[start:end] = torch.matmul(g, w).to(x.dtype)
+            grad_w.add_(torch.matmul(g.transpose(0, 1), e).float())
+        return grad_x, grad_w.to(weight.dtype), None, None, None
+
+
+def _linear_cross_entropy_impl(hidden, weight, targets, loss_mask=None):
+    # Masking happens inside this compiler-disabled function so the compiled
+    # transformer body always sees fixed-shape, full-batch activations.
+    e = hidden.reshape(-1, hidden.size(-1))
+    t = targets.reshape(-1)
+    if loss_mask is not None:
+        mask = loss_mask.reshape(-1).bool()
+        if mask.any():
+            e = e[mask]
+            t = t[mask]
+        else:
+            return e.float().sum() * 0.0 + weight.float().sum() * 0.0
+    e = e.contiguous()
+    t = t.contiguous()
+    if e.numel() == 0:
+        return e.float().sum() * 0.0 + weight.float().sum() * 0.0
+    compute_dtype = _autocast_float_dtype()
+    if compute_dtype is None:
+        compute_dtype = e.dtype if e.dtype in (torch.float16, torch.bfloat16) else torch.float32
+    if e.dtype != compute_dtype:
+        e = e.to(compute_dtype)
+    w = weight.to(compute_dtype) if weight.dtype != compute_dtype else weight
+    if _CCE_ENABLED and _cce_linear_cross_entropy is not None:
+        try:
+            return _cce_linear_cross_entropy(e, w, t, reduction="mean")
+        except Exception:
+            pass
+    return _ChunkedLinearCrossEntropy.apply(e, w, t, CE_CHUNK_SIZE, compute_dtype)
+
+
+# Keep the CE implementation opaque to torch.compile so Triton kernels/custom
+# autograd do not cause tracing failures; the transformer body stays compiled.
+try:
+    linear_cross_entropy_loss = torch.compiler.disable(_linear_cross_entropy_impl)
+except Exception:
+    linear_cross_entropy_loss = _linear_cross_entropy_impl
+
+
+def probe_fused_ce(device, dtype=torch.float16):
+    """Verify cut_cross_entropy works on this GPU before using it in training."""
+    global _CCE_ENABLED
+    _CCE_ENABLED = False
+    if _cce_linear_cross_entropy is None or torch.device(device).type != "cuda":
+        return False
+    try:
+        torch.manual_seed(0)
+        e = torch.randn(64, 64, device=device, dtype=dtype, requires_grad=True)
+        w = torch.randn(128, 64, device=device, dtype=dtype, requires_grad=True)
+        t = torch.randint(0, 128, (64,), device=device)
+        loss = _cce_linear_cross_entropy(e, w, t, reduction="mean")
+        loss.backward()
+        ref = F.cross_entropy(F.linear(e.detach(), w.detach()).float(), t)
+        ok = (
+            torch.isfinite(loss).item()
+            and torch.isfinite(e.grad).all().item()
+            and torch.isfinite(w.grad).all().item()
+            and abs(float(loss.item()) - float(ref.item())) < 1e-2
+        )
+    except Exception:
+        ok = False
+    _CCE_ENABLED = bool(ok)
+    return _CCE_ENABLED
 
 
 class RMSNorm(nn.Module):
@@ -109,7 +254,7 @@ class GQA(nn.Module):
         self.register_buffer("cos", cos, persistent=False)
         self.register_buffer("sin", sin, persistent=False)
 
-    def forward(self, x, kv_cache=None, doc_ids=None, position_ids=None, attn_mask=None):
+    def forward(self, x, kv_cache=None, doc_ids=None, position_ids=None, attn_mask=None, return_cache=True):
         B, T, C = x.shape
         pos_offset = kv_cache[0].shape[2] if kv_cache is not None else 0
         if position_ids is None and pos_offset + T > self.cos.shape[0]:
@@ -130,7 +275,7 @@ class GQA(nn.Module):
             pk, pv = kv_cache
             k = torch.cat([pk, k], dim=2)
             v = torch.cat([pv, v], dim=2)
-        new_cache = (k, v)
+        new_cache = (k, v) if return_cache else None
 
         # expand kv heads
         k = k.repeat_interleave(self.groups, dim=1)
@@ -156,8 +301,11 @@ class Block(nn.Module):
         self.mlp = SwiGLU(dim, mlp_hidden)
         self.drop = nn.Dropout(dropout)
 
-    def forward(self, x, kv_cache=None, position_ids=None, attn_mask=None):
-        a, new_cache = self.attn(self.ln1(x), kv_cache=kv_cache, position_ids=position_ids, attn_mask=attn_mask)
+    def forward(self, x, kv_cache=None, position_ids=None, attn_mask=None, return_cache=True):
+        a, new_cache = self.attn(
+            self.ln1(x), kv_cache=kv_cache, position_ids=position_ids, attn_mask=attn_mask,
+            return_cache=return_cache,
+        )
         x = x + a
         x = x + self.drop(self.mlp(self.ln2(x)))
         return x, new_cache
@@ -183,6 +331,9 @@ class GPT(nn.Module):
         self.max_seq = max_seq
         self.n_layer = n_layer
         self.grad_checkpoint = grad_checkpoint
+        # Set by the CUDA fp16 trainer; keeps residual activations in fp16
+        # without tracing autocast-state queries inside torch.compile.
+        self.residual_dtype = None
         hidden = int(mlp_hidden) if mlp_hidden is not None else int(dim * mlp_mult)
         self.tok_emb = nn.Embedding(vocab_size, dim)
         self.drop = nn.Dropout(dropout)
@@ -236,7 +387,7 @@ class GPT(nn.Module):
         except Exception:
             return torch.optim.AdamW(groups, lr=learning_rate, betas=betas)
 
-    def forward(self, idx, targets=None, kv_caches=None, loss_mask=None, doc_ids=None):
+    def forward(self, idx, targets=None, kv_caches=None, loss_mask=None, doc_ids=None, return_logits=True):
         B, T = idx.shape
         if T > self.max_seq:
             raise ValueError(f"Sequence length {T} exceeds max_seq {self.max_seq}")
@@ -246,8 +397,14 @@ class GPT(nn.Module):
             position_ids = _doc_position_ids(doc_ids)
             attn_mask = _doc_causal_mask(doc_ids)
 
-        x = self.drop(self.tok_emb(idx))
-        new_caches = []
+        x = self.tok_emb(idx)
+        # Keep the residual stream in fp16 instead of letting fp32 embedding
+        # output force dtype casts at every linear/norm layer.
+        if self.residual_dtype is not None and x.dtype != self.residual_dtype:
+            x = x.to(self.residual_dtype)
+        x = self.drop(x)
+        return_caches = (kv_caches is not None) or ((not self.training) and targets is None)
+        new_caches = [] if return_caches else None
         use_ckpt = self.grad_checkpoint and self.training and kv_caches is None
         for i, block in enumerate(self.blocks):
             cache = kv_caches[i] if kv_caches is not None else None
@@ -256,24 +413,33 @@ class GPT(nn.Module):
                     out, _ = b(inp, None, position_ids, attn_mask)
                     return out
                 x = checkpoint(_run, x, use_reentrant=False)
-                new_caches.append(None)
+                if return_caches:
+                    new_caches.append(None)
             else:
-                x, nc = block(x, kv_cache=cache, position_ids=position_ids, attn_mask=attn_mask)
-                new_caches.append(nc)
+                x, nc = block(
+                    x, kv_cache=cache, position_ids=position_ids, attn_mask=attn_mask,
+                    return_cache=return_caches,
+                )
+                if return_caches:
+                    new_caches.append(nc)
         x = self.ln_f(x)
-        logits = self.lm_head(x)
         loss = None
-        if targets is not None:
-            logits_flat = logits.view(-1, logits.size(-1))
-            targets_flat = targets.view(-1)
-            if loss_mask is not None:
-                mask_flat = loss_mask.view(-1).bool()
-                if mask_flat.any():
-                    loss = F.cross_entropy(logits_flat[mask_flat], targets_flat[mask_flat])
+        logits = None
+        if targets is not None and not return_logits:
+            loss = linear_cross_entropy_loss(x, self.lm_head.weight, targets, loss_mask)
+        else:
+            logits = self.lm_head(x)
+            if targets is not None:
+                logits_flat = logits.view(-1, logits.size(-1))
+                targets_flat = targets.view(-1)
+                if loss_mask is not None:
+                    mask_flat = loss_mask.view(-1).bool()
+                    if mask_flat.any():
+                        loss = F.cross_entropy(logits_flat[mask_flat], targets_flat[mask_flat])
+                    else:
+                        loss = logits_flat.sum() * 0.0
                 else:
-                    loss = logits_flat.sum() * 0.0
-            else:
-                loss = F.cross_entropy(logits_flat, targets_flat)
+                    loss = F.cross_entropy(logits_flat, targets_flat)
         return logits, loss, new_caches
 
     @staticmethod

@@ -216,7 +216,7 @@ def main():
     os.makedirs(work_dir, exist_ok=True)
     sys.path.insert(0, work_dir)
 
-    from model import GPT
+    from model import GPT, probe_fused_ce
     from data_cache import EpochBatchSampler
     from evaluation import avg_repetition, eval_loss_deterministic, generate_samples, git_sha
 
@@ -239,6 +239,17 @@ def main():
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
         torch.backends.cudnn.benchmark = True
+        try:
+            torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = True
+        except Exception:
+            pass
+        ce_backend = probe_fused_ce(device, torch.float16)
+        if is_main:
+            print(
+                "fused CE backend:",
+                "cut_cross_entropy" if ce_backend else "chunked_fallback",
+                flush=True,
+            )
 
     block = int(M["max_seq"])
     batch = int(CFG["batch_size"])
@@ -274,6 +285,8 @@ def main():
                 print("eval_samples disabled (tokenizer load failed):", e, flush=True)
 
     raw = GPT(**M).to(device)
+    if use_cuda:
+        raw.residual_dtype = torch.float16
     n_params = raw.num_params()
 
     start_step = 1
@@ -324,6 +337,9 @@ def main():
         ddp = nn.parallel.DistributedDataParallel(
             train_model,
             device_ids=[local_rank] if use_cuda else None,
+            broadcast_buffers=False,
+            gradient_as_bucket_view=True,
+            bucket_cap_mb=50,
         )
     else:
         ddp = train_model
@@ -485,7 +501,9 @@ def main():
                 ctx = ddp.no_sync() if (world > 1 and micro < grad_accum - 1) else empty_ctx()
                 with ctx:
                     with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_cuda):
-                        _, loss, _ = ddp(x, y, loss_mask=mask, doc_ids=d)
+                        _, loss, _ = ddp(
+                            x, y, loss_mask=mask, doc_ids=d, return_logits=False
+                        )
                         loss = loss.mean() / grad_accum
                     scaler.scale(loss).backward()
                 accum_loss = accum_loss + loss.detach().float()

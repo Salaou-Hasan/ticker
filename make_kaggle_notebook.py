@@ -36,7 +36,7 @@ def _read_py(path):
 
 md("""# Ticker — Two-Stage From-Scratch Conversational AI (Kaggle GPU T4 x2)
 
-Train **Ticker**, a ~114M parameter GPT (`SwiGLU 2048`, `QK-Norm`, `FP32 RMSNorm`,
+Train **Ticker**, a ~114M parameter GPT (`SwiGLU 2048`, `QK-Norm`,
 `GQA`, `RoPE` with document reset, padded vocab `50304`, `BLOCK_SIZE=1024`),
 using a **two-stage pipeline**:
 
@@ -49,7 +49,8 @@ using a **two-stage pipeline**:
 Optional: attach a pre-tokenized Kaggle Dataset via `PREBUILT_CACHE_DIR` to skip data prep.""")
 
 code("""# Install dependencies not pre-installed on Kaggle
-!pip install -q tiktoken datasets""")
+!pip install -q tiktoken datasets
+!pip install -q cut-cross-entropy || true""")
 
 # Write canonical repo modules so notebook uses exact same code (zero duplication).
 for mod_name in ("config.py", "model.py", "tokenizer.py", "conversations.py", "data_cache.py", "evaluation.py", "kaggle_trainer.py"):
@@ -291,7 +292,8 @@ md("""## After training
    `http://localhost:3000`.
 
 ## Notes
-- Uses T4 x2 with `fp16` + `GradScaler`, FP32 `RMSNorm`, QK-Norm, and document-aware masking.
+- Uses T4 x2 with `fp16` + `GradScaler`, fused/chunked linear cross-entropy, fp16 residual stream, `RMSNorm` with fp32 internal accumulation, QK-Norm, dropout=0, fused compile, and document-aware masking.
+- Micro-batch is 32/GPU at block 512 and 16/GPU at block 1024 with 4 gradient accumulation steps (same 131,072 tokens/step as before).
 - Save `token_cache/` as a Kaggle Dataset and set `PREBUILT_CACHE_DIR` to skip re-tokenizing on restarts.
 - Training resumes cleanly from `latest_pretrain.pt` (Stage 1) or `latest.pt` (Stage 2).""")
 
