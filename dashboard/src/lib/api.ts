@@ -1,0 +1,52 @@
+export type EvalSample = {
+  prompt: string;
+  response: string;
+  repetition: number;
+};
+
+export type Metric = {
+  step: number;
+  train_loss: number;
+  val_loss: number | null;
+  val_loss_chat?: number | null;
+  val_loss_prose?: number | null;
+  avg_repetition?: number | null;
+  lr: number;
+  grad_norm: number;
+  step_time: number;
+  tokens_per_sec: number;
+  gpu_mem_gb: number;
+  gpu_mem_gb_all?: number[];
+  tokens_seen?: number | null;
+  tokens_remaining?: number | null;
+};
+
+export type MetricsResponse = {
+  status: string;
+  stage?: string | null;
+  latest: Metric | null;
+  history: Metric[];
+  best_val: number | null;
+  n_params: number | null;
+  gpu?: string | null;
+  n_tokens?: number | null;
+  total_steps: number | null;
+  step?: number | null;
+  model?: string | null;
+  tokens_seen?: number | null;
+  tokens_total?: number | null;
+  tokens_remaining?: number | null;
+  grad_clip?: number | null;
+  git_sha?: string | null;
+  dataset_fingerprint?: string | null;
+  tokenizer_fingerprint?: string | null;
+  samples?: EvalSample[] | null;
+  partial?: boolean;
+  history_steps?: number;
+};
+
+export async function fetchMetrics(url: string, signal?: AbortSignal): Promise<MetricsResponse> {
+  const res = await fetch(url, { mode: "cors", cache: "no-store", signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}

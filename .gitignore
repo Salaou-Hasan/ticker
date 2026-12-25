@@ -1,0 +1,17 @@
+.env
+.kaggle/
+__pycache__/
+*.pyc
+node_modules/
+dashboard/dist/
+dashboard/node_modules/
+kaggle_kernel/
+*.pt
+*.bin
+metrics.json
+_tools/
+_tunnel*/
+_tunnel_url.txt
+_live_sync.log
+_vercel_login*
+dashboard/.vercel/

@@ -1,0 +1,396 @@
+import math
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
+
+
+_HAS_F_RMS_NORM = hasattr(F, "rms_norm")
+
+
+def rms_norm(x, weight, eps=1e-6):
+    # Compute variance and rsqrt in fp32 for numerical stability under fp16 autocast (T4).
+    if _HAS_F_RMS_NORM:
+        return F.rms_norm(x.float(), (x.shape[-1],), weight.float(), eps).to(x.dtype)
+    x_fp32 = x.float()
+    normed = x_fp32 * torch.rsqrt(x_fp32.pow(2).mean(-1, keepdim=True) + eps)
+    return normed.to(x.dtype) * weight
+
+
+class RMSNorm(nn.Module):
+    def __init__(self, dim, eps=1e-6):
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(dim))
+        self.eps = eps
+
+    def forward(self, x):
+        return rms_norm(x, self.weight, self.eps)
+
+
+def precompute_rope(dim, max_seq, base=10000.0, device=None):
+    inv_freq = 1.0 / (base ** (torch.arange(0, dim, 2, device=device).float() / dim))
+    t = torch.arange(max_seq, device=device).float()
+    freqs = torch.einsum("i,j->ij", t, inv_freq)
+    cos = freqs.cos()
+    sin = freqs.sin()
+    return cos, sin
+
+
+def apply_rope(x, cos, sin, pos_offset=0, position_ids=None):
+    # x: (B, H, T, D)
+    half = x.shape[-1] // 2
+    t = x.shape[2]
+    x1, x2 = x[..., :half], x[..., half:]
+    if position_ids is not None:
+        # position_ids: (B, T)
+        c = cos[position_ids].unsqueeze(1).to(x.dtype)  # (B, 1, T, D/2)
+        s = sin[position_ids].unsqueeze(1).to(x.dtype)
+    else:
+        c = cos[pos_offset:pos_offset + t, :].unsqueeze(0).unsqueeze(0).to(x.dtype)
+        s = sin[pos_offset:pos_offset + t, :].unsqueeze(0).unsqueeze(0).to(x.dtype)
+    return torch.cat([x1 * c - x2 * s, x1 * s + x2 * c], dim=-1)
+
+
+def _doc_position_ids(doc_ids):
+    """Return 0-based position ids that reset whenever doc_ids changes."""
+    B, T = doc_ids.shape
+    device = doc_ids.device
+    positions = torch.zeros((B, T), dtype=torch.long, device=device)
+    if T > 1:
+        same = doc_ids[:, 1:] == doc_ids[:, :-1]
+        # Track index of the most recent document start using cummax.
+        idx = torch.arange(T, device=device).unsqueeze(0).expand(B, T)
+        starts = torch.zeros((B, T), dtype=torch.long, device=device)
+        starts[:, 1:] = torch.where(~same, idx[:, 1:], torch.zeros_like(idx[:, 1:]))
+        last_start = torch.cummax(starts, dim=1).values
+        positions = idx - last_start
+    return positions
+
+
+def _doc_causal_mask(doc_ids):
+    """Boolean attention mask (B, 1, T, T): True where token i may attend to token j."""
+    B, T = doc_ids.shape
+    causal = torch.ones((T, T), dtype=torch.bool, device=doc_ids.device).tril()
+    same_doc = doc_ids.unsqueeze(2) == doc_ids.unsqueeze(1)
+    return (same_doc & causal.unsqueeze(0)).unsqueeze(1)
+
+
+class SwiGLU(nn.Module):
+    def __init__(self, dim, hidden):
+        super().__init__()
+        self.w1 = nn.Linear(dim, hidden, bias=False)
+        self.w2 = nn.Linear(hidden, dim, bias=False)
+        self.w3 = nn.Linear(dim, hidden, bias=False)
+        self.w2._residual_proj = True
+
+    def forward(self, x):
+        return self.w2(F.silu(self.w1(x)) * self.w3(x))
+
+
+class GQA(nn.Module):
+    def __init__(self, dim, n_head, n_kv_head, max_seq, dropout, qk_norm=True, rope_base=10000.0):
+        super().__init__()
+        assert dim % n_head == 0
+        assert n_head % n_kv_head == 0
+        self.n_head = n_head
+        self.n_kv_head = n_kv_head
+        self.head_dim = dim // n_head
+        self.groups = n_head // n_kv_head
+        self.q = nn.Linear(dim, n_head * self.head_dim, bias=False)
+        self.k = nn.Linear(dim, n_kv_head * self.head_dim, bias=False)
+        self.v = nn.Linear(dim, n_kv_head * self.head_dim, bias=False)
+        self.o = nn.Linear(n_head * self.head_dim, dim, bias=False)
+        self.o._residual_proj = True
+        self.q_norm = RMSNorm(self.head_dim) if qk_norm else None
+        self.k_norm = RMSNorm(self.head_dim) if qk_norm else None
+        self.drop = nn.Dropout(dropout)
+        self.dropout = float(dropout)
+        cos, sin = precompute_rope(self.head_dim, max_seq, base=rope_base)
+        self.register_buffer("cos", cos, persistent=False)
+        self.register_buffer("sin", sin, persistent=False)
+
+    def forward(self, x, kv_cache=None, doc_ids=None, position_ids=None, attn_mask=None):
+        B, T, C = x.shape
+        pos_offset = kv_cache[0].shape[2] if kv_cache is not None else 0
+        if position_ids is None and pos_offset + T > self.cos.shape[0]:
+            raise ValueError(f"Sequence position {pos_offset + T} exceeds max_seq {self.cos.shape[0]}")
+
+        q = self.q(x).view(B, T, self.n_head, self.head_dim).transpose(1, 2)
+        k = self.k(x).view(B, T, self.n_kv_head, self.head_dim).transpose(1, 2)
+        v = self.v(x).view(B, T, self.n_kv_head, self.head_dim).transpose(1, 2)
+
+        if self.q_norm is not None:
+            q = self.q_norm(q)
+            k = self.k_norm(k)
+
+        q = apply_rope(q, self.cos, self.sin, pos_offset=pos_offset, position_ids=position_ids)
+        k = apply_rope(k, self.cos, self.sin, pos_offset=pos_offset, position_ids=position_ids)
+
+        if kv_cache is not None:
+            pk, pv = kv_cache
+            k = torch.cat([pk, k], dim=2)
+            v = torch.cat([pv, v], dim=2)
+        new_cache = (k, v)
+
+        # expand kv heads
+        k = k.repeat_interleave(self.groups, dim=1)
+        v = v.repeat_interleave(self.groups, dim=1)
+
+        # flash attention via SDPA
+        attn_drop = self.dropout if self.training else 0.0
+        if attn_mask is not None:
+            y = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p=attn_drop, is_causal=False)
+        else:
+            y = F.scaled_dot_product_attention(q, k, v, dropout_p=attn_drop, is_causal=(kv_cache is None))
+        y = y.transpose(1, 2).contiguous().view(B, T, C)
+        y = self.drop(self.o(y))
+        return y, new_cache
+
+
+class Block(nn.Module):
+    def __init__(self, dim, n_head, n_kv_head, max_seq, mlp_hidden, dropout, qk_norm=True, rope_base=10000.0):
+        super().__init__()
+        self.ln1 = RMSNorm(dim)
+        self.attn = GQA(dim, n_head, n_kv_head, max_seq, dropout, qk_norm=qk_norm, rope_base=rope_base)
+        self.ln2 = RMSNorm(dim)
+        self.mlp = SwiGLU(dim, mlp_hidden)
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, x, kv_cache=None, position_ids=None, attn_mask=None):
+        a, new_cache = self.attn(self.ln1(x), kv_cache=kv_cache, position_ids=position_ids, attn_mask=attn_mask)
+        x = x + a
+        x = x + self.drop(self.mlp(self.ln2(x)))
+        return x, new_cache
+
+
+class GPT(nn.Module):
+    def __init__(
+        self,
+        vocab_size,
+        max_seq,
+        n_layer,
+        n_head,
+        n_kv_head,
+        dim,
+        mlp_mult=4,
+        dropout=0.0,
+        mlp_hidden=None,
+        qk_norm=True,
+        rope_base=10000.0,
+        grad_checkpoint=False,
+    ):
+        super().__init__()
+        self.max_seq = max_seq
+        self.n_layer = n_layer
+        self.grad_checkpoint = grad_checkpoint
+        hidden = int(mlp_hidden) if mlp_hidden is not None else int(dim * mlp_mult)
+        self.tok_emb = nn.Embedding(vocab_size, dim)
+        self.drop = nn.Dropout(dropout)
+        self.blocks = nn.ModuleList(
+            [
+                Block(dim, n_head, n_kv_head, max_seq, hidden, dropout, qk_norm=qk_norm, rope_base=rope_base)
+                for _ in range(n_layer)
+            ]
+        )
+        self.ln_f = RMSNorm(dim)
+        self.lm_head = nn.Linear(dim, vocab_size, bias=False)
+        self.lm_head.weight = self.tok_emb.weight
+        self.apply(self._init_weights)
+        # Scale residual output projections by 1 / sqrt(2 * n_layer).
+        res_std = 0.02 / math.sqrt(2 * max(1, n_layer))
+        for m in self.modules():
+            if isinstance(m, nn.Linear) and getattr(m, "_residual_proj", False):
+                nn.init.normal_(m.weight, mean=0.0, std=res_std)
+
+    def _init_weights(self, m):
+        if isinstance(m, nn.Linear):
+            nn.init.normal_(m.weight, mean=0.0, std=0.02)
+            if m.bias is not None:
+                nn.init.zeros_(m.bias)
+        elif isinstance(m, nn.Embedding):
+            nn.init.normal_(m.weight, mean=0.0, std=0.02)
+
+    def num_params(self) -> int:
+        return sum(p.numel() for p in self.parameters())
+
+    def configure_optimizers(self, weight_decay, learning_rate, betas=(0.9, 0.95), device_type="cpu"):
+        """Split params so 1D norm weights and biases receive zero weight decay."""
+        seen = set()
+        decay_params = []
+        nodecay_params = []
+        for p in self.parameters():
+            if not p.requires_grad or id(p) in seen:
+                continue
+            seen.add(id(p))
+            if p.dim() >= 2:
+                decay_params.append(p)
+            else:
+                nodecay_params.append(p)
+        groups = [
+            {"params": decay_params, "weight_decay": weight_decay},
+            {"params": nodecay_params, "weight_decay": 0.0},
+        ]
+        use_fused = device_type == "cuda"
+        try:
+            return torch.optim.AdamW(groups, lr=learning_rate, betas=betas, fused=use_fused)
+        except Exception:
+            return torch.optim.AdamW(groups, lr=learning_rate, betas=betas)
+
+    def forward(self, idx, targets=None, kv_caches=None, loss_mask=None, doc_ids=None):
+        B, T = idx.shape
+        if T > self.max_seq:
+            raise ValueError(f"Sequence length {T} exceeds max_seq {self.max_seq}")
+        position_ids = None
+        attn_mask = None
+        if doc_ids is not None and kv_caches is None:
+            position_ids = _doc_position_ids(doc_ids)
+            attn_mask = _doc_causal_mask(doc_ids)
+
+        x = self.drop(self.tok_emb(idx))
+        new_caches = []
+        use_ckpt = self.grad_checkpoint and self.training and kv_caches is None
+        for i, block in enumerate(self.blocks):
+            cache = kv_caches[i] if kv_caches is not None else None
+            if use_ckpt:
+                def _run(inp, b=block):
+                    out, _ = b(inp, None, position_ids, attn_mask)
+                    return out
+                x = checkpoint(_run, x, use_reentrant=False)
+                new_caches.append(None)
+            else:
+                x, nc = block(x, kv_cache=cache, position_ids=position_ids, attn_mask=attn_mask)
+                new_caches.append(nc)
+        x = self.ln_f(x)
+        logits = self.lm_head(x)
+        loss = None
+        if targets is not None:
+            logits_flat = logits.view(-1, logits.size(-1))
+            targets_flat = targets.view(-1)
+            if loss_mask is not None:
+                mask_flat = loss_mask.view(-1).bool()
+                if mask_flat.any():
+                    loss = F.cross_entropy(logits_flat[mask_flat], targets_flat[mask_flat])
+                else:
+                    loss = logits_flat.sum() * 0.0
+            else:
+                loss = F.cross_entropy(logits_flat, targets_flat)
+        return logits, loss, new_caches
+
+    @staticmethod
+    def _sample_next_token(logits, seen_tokens=None, temperature=0.8, top_k=50, top_p=1.0, min_p=0.0, repetition_penalty=1.0):
+        next_logits = logits.float().clone()
+        if repetition_penalty and repetition_penalty != 1.0 and seen_tokens is not None:
+            # Sign-aware repetition penalty (HuggingFace convention).
+            for b in range(next_logits.size(0)):
+                tok_ids = seen_tokens[b].unique()
+                vals = next_logits[b, tok_ids]
+                next_logits[b, tok_ids] = torch.where(vals < 0, vals * repetition_penalty, vals / repetition_penalty)
+        next_logits = next_logits / max(temperature, 1e-5)
+        if top_k is not None and top_k > 0:
+            v, _ = torch.topk(next_logits, min(top_k, next_logits.size(-1)))
+            next_logits = torch.where(
+                next_logits < v[:, [-1]],
+                torch.tensor(float("-inf"), device=next_logits.device, dtype=next_logits.dtype),
+                next_logits,
+            )
+        if min_p is not None and min_p > 0.0:
+            probs = F.softmax(next_logits, dim=-1)
+            max_prob = probs.max(dim=-1, keepdim=True).values
+            mask = probs < (min_p * max_prob)
+            # Always keep the single most likely token.
+            top1 = probs.argmax(dim=-1, keepdim=True)
+            mask.scatter_(1, top1, False)
+            next_logits = next_logits.masked_fill(mask, float("-inf"))
+        if top_p is not None and top_p < 1.0:
+            sorted_logits, sorted_idx = torch.sort(next_logits, descending=True)
+            probs_sorted = F.softmax(sorted_logits, dim=-1)
+            cum = torch.cumsum(probs_sorted, dim=-1)
+            mask = cum - probs_sorted > top_p
+            mask[..., 0] = False
+            sorted_logits[mask] = float("-inf")
+            next_logits = torch.scatter(next_logits, 1, sorted_idx, sorted_logits)
+        probs = F.softmax(next_logits, dim=-1)
+        return torch.multinomial(probs, num_samples=1)
+
+    @torch.no_grad()
+    def generate_stream(
+        self,
+        idx,
+        max_new_tokens=128,
+        temperature=0.8,
+        top_k=50,
+        top_p=1.0,
+        min_p=0.0,
+        repetition_penalty=1.0,
+        stop_token_ids=None,
+        eos_token_id=None,
+    ):
+        """Yield generated token tensors (B, 1) one step at a time using KV cache."""
+        if stop_token_ids is None:
+            stop_set = set()
+        else:
+            stop_set = set(stop_token_ids)
+        if eos_token_id is not None:
+            stop_set.add(eos_token_id)
+
+        if idx.size(1) > self.max_seq:
+            idx = idx[:, -self.max_seq:]
+        steps = min(max_new_tokens, self.max_seq - idx.size(1))
+        if steps <= 0:
+            return
+        if stop_set and idx.size(0) != 1:
+            raise ValueError("stop_token_ids is only supported for batch_size == 1")
+
+        seen = idx if (repetition_penalty and repetition_penalty != 1.0) else None
+        logits, _, caches = self(idx, kv_caches=None)
+        last_logits = logits[:, -1, :]
+        for step_i in range(steps):
+            next_tok = self._sample_next_token(
+                last_logits,
+                seen_tokens=seen,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                min_p=min_p,
+                repetition_penalty=repetition_penalty,
+            )
+            if stop_set and int(next_tok.item()) in stop_set:
+                break
+            yield next_tok
+            if seen is not None:
+                seen = torch.cat([seen, next_tok], dim=1)
+            if step_i + 1 < steps:
+                logits, _, caches = self(next_tok, kv_caches=caches)
+                last_logits = logits[:, -1, :]
+
+    @torch.no_grad()
+    def generate(
+        self,
+        idx,
+        max_new_tokens=128,
+        temperature=0.8,
+        top_k=50,
+        top_p=1.0,
+        min_p=0.0,
+        repetition_penalty=1.0,
+        stop_token_ids=None,
+        eos_token_id=None,
+    ):
+        if idx.size(1) > self.max_seq:
+            idx = idx[:, -self.max_seq:]
+        out_tokens = list(
+            self.generate_stream(
+                idx,
+                max_new_tokens=max_new_tokens,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                min_p=min_p,
+                repetition_penalty=repetition_penalty,
+                stop_token_ids=stop_token_ids,
+                eos_token_id=eos_token_id,
+            )
+        )
+        if not out_tokens:
+            return idx
+        return torch.cat([idx] + out_tokens, dim=1)
