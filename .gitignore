@@ -12,6 +12,6 @@ metrics.json
 _tools/
 _tunnel*/
 _tunnel_url.txt
-_live_sync.log
+_*.log
 _vercel_login*
 dashboard/.vercel/
