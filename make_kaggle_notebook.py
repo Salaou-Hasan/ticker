@@ -1,12 +1,14 @@
+import itertools
 import json
 import os
-import uuid
 
 cells = []
 
+_id_iter = itertools.count()
+
 
 def _id():
-    return uuid.uuid4().hex[:8]
+    return f"cell{next(_id_iter):04d}"
 
 
 def md(text):
