@@ -17,6 +17,8 @@ model = model.to(torch.float16 if device == "cuda" else torch.float32)
 model.eval().to(device)
 
 use_conv = cfg.get("vocab_size", 0) >= 50261
+from tokenizer import StreamingDecoder
+
 if use_conv:
     from tokenizer import ConversationalTokenizer
     from conversations import END_TURN
@@ -47,6 +49,7 @@ def stream_reply(messages, max_new_tokens=128, temperature=0.8, top_k=50, top_p=
     toks = tok.encode(prompt_text)
     idx = torch.tensor([toks], dtype=torch.long, device=device)
     chunks = []
+    decoder = StreamingDecoder(tok)
     print("Bot: ", end="", flush=True)
     for tok_t in model.generate_stream(
         idx,
@@ -58,9 +61,14 @@ def stream_reply(messages, max_new_tokens=128, temperature=0.8, top_k=50, top_p=
         repetition_penalty=repetition_penalty,
         stop_token_ids=stop_ids,
     ):
-        piece = tok.decode([int(tok_t.item())])
-        chunks.append(piece)
-        print(piece, end="", flush=True)
+        piece = decoder.decode_token(tok_t.item())
+        if piece:
+            chunks.append(piece)
+            print(piece, end="", flush=True)
+    tail = decoder.flush()
+    if tail:
+        chunks.append(tail)
+        print(tail, end="", flush=True)
     print("\n")
     return "".join(chunks).strip()
 

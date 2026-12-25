@@ -1,8 +1,8 @@
-# Ticker — From-Scratch Conversational AI (Kaggle T4 x2 + SolidJS Dashboard)
+# Ticker — From-Scratch Conversational AI (Kaggle T4 x2 + Next.js Dashboard)
 
 Two-stage GPT (~114M params with SwiGLU `2048`, QK-Norm, FP32 RMSNorm, padded vocab `50304`, `BLOCK_SIZE=1024`)
 trained from random weights on Kaggle free GPUs (`Tesla T4 x2`).
-Live training metrics and eval samples are viewed in a SolidJS dashboard.
+Live training metrics and eval samples are viewed in a Next.js dashboard.
 
 ## Architecture & Pipeline Upgrades
 - `RMSNorm` computed in FP32 (stable under T4 `fp16` autocast)
@@ -31,7 +31,7 @@ Live training metrics and eval samples are viewed in a SolidJS dashboard.
 - `live_sync.py` - streams Kaggle logs (both stages + eval samples) into `metrics.json`
 - `serve_api.py` - local HTTP API for `/metrics` and localhost-only multi-turn SSE `/generate`
 - `serve_local.py` - local CLI chat with multi-turn history (`/reset`) and token streaming
-- `dashboard/` - SolidJS live dashboard (dark theme, domain val loss, eval samples)
+- `dashboard/` - Next.js live dashboard (dark theme, domain val loss, eval samples)
 - `tests/` - pytest unit and integration tests
 
 ## Train on Kaggle (GPU T4 x2)
@@ -52,10 +52,13 @@ Local scripts read `HF_TOKEN` from `.env` (gitignored, never committed).
 
 Run the dashboard locally:
 ```bash
-python serve_api.py   # serves /metrics and /generate on :8000
+python serve_api.py   # serves /metrics and /generate on :8000 (127.0.0.1)
 cd dashboard && npm install && npm run dev
 ```
-Open `http://localhost:5173`, paste `http://localhost:8000/metrics`, click Connect.
+Open `http://localhost:3000`, paste `http://localhost:8000/metrics`, click Connect.
+You can also load a local `metrics.json` with **Load file** when no API is running.
+The dashboard polls once per second using partial `?since=<step>` updates and pauses
+while the browser tab is hidden.
 
 While Kaggle trains:
 ```bash
@@ -76,9 +79,11 @@ _tools/cloudflared.exe tunnel --url http://127.0.0.1:8000 --no-autoupdate
 If the tunnel URL changes, redeploy with:
 ```bash
 cd dashboard
-vercel deploy --prod --yes -b VITE_API_URL=https://<new-tunnel-host>/metrics
+vercel deploy --prod --yes -b NEXT_PUBLIC_API_URL=https://<new-tunnel-host>/metrics
 ```
-`/metrics` is public. `/generate` works only from localhost and returns `403` through the tunnel.
+or run `NEXT_PUBLIC_API_URL=https://<new-tunnel-host>/metrics ./deploy_dashboard.sh`.
+`NEXT_PUBLIC_API_URL` is baked into the client build, so rebuild/redeploy when it changes.
+`/metrics` is public. `/generate` works only from localhost loopback and returns `403` through the tunnel.
 
 ## Tests & Build
 ```bash

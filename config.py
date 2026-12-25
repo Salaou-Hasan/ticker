@@ -1,4 +1,11 @@
-"""Central hyperparameters and helpers for Ticker (Kaggle T4 x2, two-stage)."""
+"""Central hyperparameters and helpers for Ticker (Kaggle T4 x2, two-stage).
+
+This module is the single source of truth for both the local scripts and the
+generated Kaggle notebook. The notebook imports it and calls
+``build_stage_configs`` instead of duplicating training presets inline.
+"""
+
+import os
 
 
 def pad_vocab_size(n: int, multiple: int = 64) -> int:
@@ -22,15 +29,19 @@ QK_NORM = True
 ROPE_BASE = 10000.0
 GRAD_CHECKPOINT = False
 
-# Stage 1: Pretraining (curriculum 512 -> 1024 on T4 x2, fast causal SDPA)
-BATCH_SIZE = 16       # per GPU at block=512; 16*4*512*2 = 65,536 or 16*8*512*2 = 131,072 tok/step
-GRAD_ACCUM = 8
-LEARNING_RATE = 6e-4
-MIN_LR = 6e-5
-WARMUP_STEPS = 300
-MAX_STEPS = 5000
+# Stage 1: Pretraining (sequence-length curriculum 512 -> 1024 on T4 x2)
+PRETRAIN_MAX_TOKENS = 200_000_000
 PRETRAIN_512_STEPS = 4000
 PRETRAIN_1024_STEPS = 1000
+PRETRAIN_512_BATCH_SIZE = 16   # per GPU at block=512
+PRETRAIN_1024_BATCH_SIZE = 8   # per GPU at block=1024 (same tokens/step)
+GRAD_ACCUM = 8
+PRETRAIN_512_LR = 6e-4
+PRETRAIN_512_MIN_LR = 1.5e-4
+PRETRAIN_512_WARMUP_STEPS = 300
+PRETRAIN_1024_LR = 1.5e-4
+PRETRAIN_1024_MIN_LR = 6e-5
+PRETRAIN_1024_WARMUP_STEPS = 50
 WEIGHT_DECAY = 0.1
 EVAL_INTERVAL = 250
 EVAL_BATCHES = 30
@@ -40,8 +51,17 @@ SEED = 1337
 LOSS_MODE = "all_tokens"
 USE_DOC_MASK = False  # False keeps fused causal SDPA fast on T4 SM 7.5
 MIXED_PRECISION = "fp16"  # fp16 for T4
+DOC_BOUNDARY_ID = 50260  # <|end_conversation|>
+
+# Backwards-compatible aliases for local scripts / older configs
+BATCH_SIZE = PRETRAIN_512_BATCH_SIZE
+LEARNING_RATE = PRETRAIN_512_LR
+MIN_LR = PRETRAIN_512_MIN_LR
+WARMUP_STEPS = PRETRAIN_512_WARMUP_STEPS
+MAX_STEPS = PRETRAIN_512_STEPS + PRETRAIN_1024_STEPS
 
 # Stage 2: Supervised fine-tuning (multi-turn chat, assistant_only loss)
+ULTRACHAT_EXAMPLES = 200_000
 SFT_LEARNING_RATE = 1e-4
 SFT_MIN_LR = 1e-5
 SFT_WARMUP_STEPS = 100
@@ -95,3 +115,94 @@ def model_config(
         "rope_base": rope_base,
         "grad_checkpoint": grad_checkpoint,
     }
+
+
+MODEL_CFG = model_config(max_seq=512)
+MODEL_CFG_1024 = model_config(max_seq=BLOCK_SIZE)
+
+
+def build_stage_configs(work_dir: str, cache_root: str, model_name: str = "Ticker", compile: bool = True):
+    """Build the three Kaggle stage configs from the central hyperparameters."""
+    data_dir = os.path.join(work_dir, "data")
+    pretrain_512 = {
+        "model_name": model_name,
+        "stage": "pretrain_512",
+        "model": model_config(max_seq=512),
+        "batch_size": PRETRAIN_512_BATCH_SIZE,
+        "grad_accum": GRAD_ACCUM,
+        "lr": PRETRAIN_512_LR,
+        "min_lr": PRETRAIN_512_MIN_LR,
+        "warmup_steps": PRETRAIN_512_WARMUP_STEPS,
+        "max_steps": PRETRAIN_512_STEPS,
+        "eval_interval": EVAL_INTERVAL,
+        "eval_batches": EVAL_BATCHES,
+        "save_interval": SAVE_INTERVAL,
+        "grad_clip": GRAD_CLIP,
+        "weight_decay": WEIGHT_DECAY,
+        "seed": SEED,
+        "compile": bool(compile),
+        "use_doc_mask": USE_DOC_MASK,
+        "doc_boundary_id": DOC_BOUNDARY_ID,
+        "eval_samples": False,
+        "eval_samples_interval": 1000,
+        "eval_samples_limit": EVAL_SAMPLES_LIMIT,
+        "eval_max_new_tokens": EVAL_MAX_NEW_TOKENS,
+        "eval_temperature": EVAL_TEMPERATURE,
+        "eval_top_k": EVAL_TOP_K,
+        "eval_top_p": EVAL_TOP_P,
+        "eval_min_p": EVAL_MIN_P,
+        "eval_repetition_penalty": EVAL_REPETITION_PENALTY,
+        "work_dir": work_dir,
+        "data_dir": data_dir,
+        "train_cache_dir": os.path.join(cache_root, "pretrain_train"),
+        "val_cache_dir": os.path.join(cache_root, "pretrain_val"),
+        "val_cache_dirs": {
+            "prose": os.path.join(cache_root, "pretrain_val"),
+            "chat": os.path.join(cache_root, "sft_val"),
+        },
+        "metrics_file": "metrics.json",
+        "latest_file": "latest_pretrain_512.pt",
+        "best_file": "best_pretrain_512.pt",
+        "final_file": "final_pretrain_512.pt",
+        "tokenizer_version": TOKENIZER_VERSION,
+        "loss_mode": "all_tokens",
+        "checkpoint_version": CHECKPOINT_VERSION,
+    }
+    pretrain_1024 = {
+        **pretrain_512,
+        "stage": "pretrain_1024",
+        "model": model_config(max_seq=BLOCK_SIZE),
+        "batch_size": PRETRAIN_1024_BATCH_SIZE,
+        "grad_accum": GRAD_ACCUM,
+        "lr": PRETRAIN_1024_LR,
+        "min_lr": PRETRAIN_1024_MIN_LR,
+        "warmup_steps": PRETRAIN_1024_WARMUP_STEPS,
+        "max_steps": PRETRAIN_1024_STEPS,
+        "eval_samples": True,
+        "eval_samples_interval": 500,
+        "init_from": os.path.join(work_dir, "best_pretrain_512.pt"),
+        "latest_file": "latest_pretrain.pt",
+        "best_file": "best_pretrain.pt",
+        "final_file": "final_pretrain.pt",
+    }
+    sft = {
+        **pretrain_1024,
+        "stage": "sft",
+        "lr": SFT_LEARNING_RATE,
+        "min_lr": SFT_MIN_LR,
+        "warmup_steps": SFT_WARMUP_STEPS,
+        "max_steps": SFT_MAX_STEPS,
+        "eval_interval": SFT_EVAL_INTERVAL,
+        "save_interval": SFT_SAVE_INTERVAL,
+        "eval_samples": True,
+        "eval_samples_interval": 250,
+        "train_cache_dir": os.path.join(cache_root, "sft_train"),
+        "val_cache_dir": os.path.join(cache_root, "sft_val"),
+        "init_from": os.path.join(work_dir, "best_pretrain.pt"),
+        "metrics_file": "metrics.json",
+        "latest_file": "latest.pt",
+        "best_file": "best.pt",
+        "final_file": "final.pt",
+        "loss_mode": SFT_LOSS_MODE,
+    }
+    return pretrain_512, pretrain_1024, sft

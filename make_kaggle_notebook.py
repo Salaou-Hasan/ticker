@@ -51,8 +51,15 @@ Optional: attach a pre-tokenized Kaggle Dataset via `PREBUILT_CACHE_DIR` to skip
 code("""# Install dependencies not pre-installed on Kaggle
 !pip install -q tiktoken datasets""")
 
+# Write canonical repo modules so notebook uses exact same code (zero duplication).
+for mod_name in ("config.py", "model.py", "tokenizer.py", "conversations.py", "data_cache.py", "evaluation.py", "kaggle_trainer.py"):
+    code(f"%%writefile /kaggle/working/{mod_name}\n" + _read_py(mod_name))
+
 code(r"""# ===================== CONFIG =====================
 import os, json, sys, random
+
+WORK_DIR = "/kaggle/working"
+sys.path.insert(0, WORK_DIR)
 
 try:
     from kaggle_secrets import UserSecretsClient
@@ -60,8 +67,10 @@ try:
 except Exception:
     pass
 
+# Hyperparameters and stage presets live in config.py (single source of truth).
+import config as cfg
+
 MODEL_NAME = "Ticker"
-WORK_DIR = "/kaggle/working"
 DATA_DIR = os.path.join(WORK_DIR, "data")
 # Point to an attached Kaggle Dataset directory to reuse pre-tokenized uint16 shards.
 PREBUILT_CACHE_DIR = os.environ.get("PREBUILT_CACHE_DIR", "")
@@ -69,115 +78,20 @@ CACHE_ROOT = PREBUILT_CACHE_DIR if (PREBUILT_CACHE_DIR and os.path.exists(PREBUI
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(CACHE_ROOT, exist_ok=True)
 
-MODEL_CFG = {
-    "vocab_size": 50304,  # padded from 50261 to multiple of 64
-    "max_seq": 512,       # Stage 1a fast pretrain; Stage 1b & SFT extend to 1024
-    "n_layer": 12,
-    "n_head": 12,
-    "n_kv_head": 4,
-    "dim": 768,
-    "mlp_hidden": 2048,
-    "dropout": 0.1,
-    "qk_norm": True,
-    "rope_base": 10000.0,
-    "grad_checkpoint": False,
-}
-MODEL_CFG_1024 = {**MODEL_CFG, "max_seq": 1024}
-
-# Stage 1: Sequence-length curriculum pretraining (~131k tok/step across T4 x2)
-PRETRAIN_MAX_TOKENS = 200_000_000
-PRETRAIN_512_STEPS = 4000
-PRETRAIN_1024_STEPS = 1000
-# Stage 2: SFT (assistant_only loss masking)
-ULTRACHAT_EXAMPLES = 200_000
-SFT_STEPS = 1000
-VAL_FRACTION = 0.02
-SEED = 1337
+MODEL_CFG = cfg.model_config(max_seq=512)
+MODEL_CFG_1024 = cfg.model_config(max_seq=cfg.BLOCK_SIZE)
+PRETRAIN_MAX_TOKENS = cfg.PRETRAIN_MAX_TOKENS
+PRETRAIN_512_STEPS = cfg.PRETRAIN_512_STEPS
+PRETRAIN_1024_STEPS = cfg.PRETRAIN_1024_STEPS
+ULTRACHAT_EXAMPLES = cfg.ULTRACHAT_EXAMPLES
+SFT_STEPS = cfg.SFT_MAX_STEPS
+VAL_FRACTION = cfg.VAL_FRACTION
+SEED = cfg.SEED
 COMPILE = True
 
-PRETRAIN_512_CONFIG = {
-    "model_name": MODEL_NAME,
-    "stage": "pretrain_512",
-    "model": MODEL_CFG,
-    "batch_size": 16,
-    "grad_accum": 8,
-    "lr": 6e-4,
-    "min_lr": 1.5e-4,
-    "warmup_steps": 300,
-    "max_steps": PRETRAIN_512_STEPS,
-    "eval_interval": 250,
-    "eval_batches": 30,
-    "save_interval": 500,
-    "grad_clip": 1.0,
-    "weight_decay": 0.1,
-    "seed": SEED,
-    "compile": COMPILE,
-    "use_doc_mask": False,  # keep fused causal SDPA fast on T4 SM 7.5
-    "doc_boundary_id": 50260,
-    "eval_samples": False,
-    "eval_samples_interval": 1000,
-    "eval_samples_limit": 4,
-    "eval_max_new_tokens": 48,
-    "eval_temperature": 0.8,
-    "eval_top_k": 50,
-    "eval_top_p": 0.95,
-    "eval_min_p": 0.05,
-    "eval_repetition_penalty": 1.1,
-    "work_dir": WORK_DIR,
-    "data_dir": DATA_DIR,
-    "train_cache_dir": os.path.join(CACHE_ROOT, "pretrain_train"),
-    "val_cache_dir": os.path.join(CACHE_ROOT, "pretrain_val"),
-    "val_cache_dirs": {
-        "prose": os.path.join(CACHE_ROOT, "pretrain_val"),
-        "chat": os.path.join(CACHE_ROOT, "sft_val"),
-    },
-    "metrics_file": "metrics.json",
-    "latest_file": "latest_pretrain_512.pt",
-    "best_file": "best_pretrain_512.pt",
-    "final_file": "final_pretrain_512.pt",
-    "tokenizer_version": "1.1.0",
-    "loss_mode": "all_tokens",
-    "checkpoint_version": "3.0.0",
-}
-
-PRETRAIN_1024_CONFIG = {
-    **PRETRAIN_512_CONFIG,
-    "stage": "pretrain_1024",
-    "model": MODEL_CFG_1024,
-    "batch_size": 8,
-    "grad_accum": 8,
-    "lr": 1.5e-4,
-    "min_lr": 6e-5,
-    "warmup_steps": 50,
-    "max_steps": PRETRAIN_1024_STEPS,
-    "eval_samples": True,
-    "eval_samples_interval": 500,
-    "init_from": os.path.join(WORK_DIR, "best_pretrain_512.pt"),
-    "latest_file": "latest_pretrain.pt",
-    "best_file": "best_pretrain.pt",
-    "final_file": "final_pretrain.pt",
-}
-
-SFT_CONFIG = {
-    **PRETRAIN_1024_CONFIG,
-    "stage": "sft",
-    "lr": 1e-4,
-    "min_lr": 1e-5,
-    "warmup_steps": 100,
-    "max_steps": SFT_STEPS,
-    "eval_interval": 100,
-    "save_interval": 250,
-    "eval_samples": True,
-    "eval_samples_interval": 250,
-    "train_cache_dir": os.path.join(CACHE_ROOT, "sft_train"),
-    "val_cache_dir": os.path.join(CACHE_ROOT, "sft_val"),
-    "init_from": os.path.join(WORK_DIR, "best_pretrain.pt"),
-    "metrics_file": "metrics.json",
-    "latest_file": "latest.pt",
-    "best_file": "best.pt",
-    "final_file": "final.pt",
-    "loss_mode": "assistant_only",
-}
+PRETRAIN_512_CONFIG, PRETRAIN_1024_CONFIG, SFT_CONFIG = cfg.build_stage_configs(
+    WORK_DIR, CACHE_ROOT, model_name=MODEL_NAME, compile=COMPILE
+)
 
 with open(os.path.join(WORK_DIR, "pretrain_512_config.json"), "w", encoding="utf-8") as f:
     json.dump(PRETRAIN_512_CONFIG, f, indent=2)
@@ -192,10 +106,6 @@ print("torch:", torch.__version__, "device:", device, "cache:", CACHE_ROOT)
 if device == "cuda":
     n = torch.cuda.device_count()
     print("gpus:", n, [torch.cuda.get_device_name(i) for i in range(n)])""")
-
-# Write canonical repo modules so notebook uses exact same code (zero duplication).
-for mod_name in ("model.py", "tokenizer.py", "conversations.py", "data_cache.py", "evaluation.py", "kaggle_trainer.py"):
-    code(f"%%writefile /kaggle/working/{mod_name}\n" + _read_py(mod_name))
 
 code(r"""# Load canonical modules
 sys.path.insert(0, WORK_DIR)
@@ -377,7 +287,8 @@ md("""## After training
    CKPT=best.pt python serve_local.py
    ```
 3. Serve metrics + streaming `/generate` locally with `python serve_api.py`, then
-   open the Ticker dashboard at `http://localhost:5173`.
+   run the Next.js dashboard (`cd dashboard && npm run dev`) and open
+   `http://localhost:3000`.
 
 ## Notes
 - Uses T4 x2 with `fp16` + `GradScaler`, FP32 `RMSNorm`, QK-Norm, and document-aware masking.

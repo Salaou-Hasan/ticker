@@ -14,6 +14,7 @@ from model import GPT
 
 METRICS_FILE = os.environ.get("METRICS_FILE", "metrics.json")
 CKPT = os.environ.get("CKPT", "best.pt")
+HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 
 _model = None
@@ -100,6 +101,30 @@ def _build_prompt_text(messages, prompt):
     return f"User: {prompt}\nAssistant:", set()
 
 
+def _is_local_request(handler):
+    """Only allow /generate from loopback clients with a loopback Host header.
+
+    Checking both the peer address and Host header keeps direct LAN clients out
+    (server binds 127.0.0.1 by default) and tunneled requests out (the tunnel
+    forwards a public Host header).
+    """
+    host = (handler.headers.get("Host") or "").lower()
+    host_ok = (
+        host.startswith("localhost")
+        or host.startswith("127.0.0.1")
+        or host.startswith("[::1]")
+    )
+    client = ""
+    if getattr(handler, "client_address", None):
+        client = str(handler.client_address[0]).lower()
+    client_ok = (
+        client == "127.0.0.1"
+        or client == "::1"
+        or client.startswith("::ffff:127.")
+    )
+    return host_ok and client_ok
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -165,8 +190,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.split("?")[0] == "/generate":
             # Metrics are shared through a public tunnel; keep generation local only.
-            host = (self.headers.get("Host") or "").lower()
-            if not (host.startswith("localhost") or host.startswith("127.0.0.1") or host.startswith("[::1]")):
+            if not _is_local_request(self):
                 self._send_json(403, {"error": "generate is local only"})
                 return
             load_model()
@@ -196,6 +220,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
 
             try:
+                from tokenizer import StreamingDecoder
+
                 toks = _tok.encode(prompt_text)
                 idx = torch.tensor([toks], dtype=torch.long, device=_device)
                 if stream:
@@ -204,6 +230,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.send_header("Cache-Control", "no-store")
                     self._cors()
                     self.end_headers()
+                    decoder = StreamingDecoder(_tok)
+
+                    def send_piece(piece):
+                        if not piece:
+                            return
+                        self.wfile.write(f"data: {json.dumps({'token': piece})}\n\n".encode())
+                        self.wfile.flush()
+
                     for tok_t in _model.generate_stream(
                         idx,
                         max_new_tokens=max_new,
@@ -214,9 +248,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         repetition_penalty=rep_pen,
                         stop_token_ids=stop_ids,
                     ):
-                        piece = _tok.decode([int(tok_t.item())])
-                        self.wfile.write(f"data: {json.dumps({'token': piece})}\n\n".encode())
-                        self.wfile.flush()
+                        send_piece(decoder.decode_token(tok_t.item()))
+                    send_piece(decoder.flush())
                     self.wfile.write(b"data: [DONE]\n\n")
                     self.wfile.flush()
                     return
@@ -256,6 +289,7 @@ class ApiServer(socketserver.ThreadingTCPServer):
 
 
 if __name__ == "__main__":
-    with ApiServer(("", PORT), Handler) as httpd:
-        print(f"serve_api running on http://localhost:{PORT}")
+    with ApiServer((HOST, PORT), Handler) as httpd:
+        display_host = "localhost" if HOST in ("127.0.0.1", "::1", "") else HOST
+        print(f"serve_api running on http://{display_host}:{PORT}")
         httpd.serve_forever()

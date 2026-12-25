@@ -1,5 +1,6 @@
 """Conversational tokenizer built on tiktoken GPT-2 with genuine special tokens."""
 
+import codecs
 import hashlib
 import json
 import os
@@ -90,3 +91,32 @@ class ConversationalTokenizer:
 
     def __eq__(self, other):
         return isinstance(other, ConversationalTokenizer) and self.fingerprint() == other.fingerprint()
+
+
+class StreamingDecoder:
+    """Incrementally decode token ids without splitting multi-byte UTF-8 chars.
+
+    GPT-2 BPE tokens are byte sequences, so a single character (e.g. an emoji
+    or CJK glyph) can span multiple tokens. Decoding each token in isolation
+    emits replacement characters; this buffering decoder yields text only once
+    the accumulated bytes form complete UTF-8 code points.
+    """
+
+    def __init__(self, tokenizer):
+        self.tokenizer = tokenizer
+        self._raw = getattr(tokenizer, "_encoding", tokenizer)
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
+    def decode_token(self, token_id):
+        tid = int(token_id)
+        if hasattr(self._raw, "decode_single_token_bytes"):
+            try:
+                data = self._raw.decode_single_token_bytes(tid)
+                return self._decoder.decode(data)
+            except Exception:
+                pass
+        text = self.tokenizer.decode([tid])
+        return self._decoder.decode(text.encode("utf-8"))
+
+    def flush(self):
+        return self._decoder.decode(b"", final=True)

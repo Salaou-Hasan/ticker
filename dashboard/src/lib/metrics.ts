@@ -1,7 +1,7 @@
 export type EvalSample = {
   prompt: string;
   response: string;
-  repetition: number;
+  repetition?: number;
 };
 
 export type Metric = {
@@ -23,29 +23,38 @@ export type Metric = {
 
 export type MetricsResponse = {
   status: string;
-  stage?: string | null;
-  latest: Metric | null;
-  history: Metric[];
-  best_val: number | null;
-  n_params: number | null;
-  gpu?: string | null;
-  n_tokens?: number | null;
-  total_steps: number | null;
-  step?: number | null;
   model?: string | null;
+  stage?: string | null;
+  latest?: Metric | null;
+  history: Metric[];
+  history_steps?: number;
+  partial?: boolean;
+  best_val?: number | null;
+  n_params?: number | null;
+  gpu?: string | null;
+  gpu_count?: number | null;
+  n_tokens?: number | null;
+  train_tokens?: number | null;
+  val_tokens?: number | null;
   tokens_seen?: number | null;
   tokens_total?: number | null;
   tokens_remaining?: number | null;
+  total_steps?: number | null;
+  step?: number | null;
   grad_clip?: number | null;
   git_sha?: string | null;
   dataset_fingerprint?: string | null;
   tokenizer_fingerprint?: string | null;
   samples?: EvalSample[] | null;
-  partial?: boolean;
-  history_steps?: number;
 };
 
-export async function fetchMetrics(url: string, signal?: AbortSignal): Promise<MetricsResponse> {
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/metrics";
+
+export async function fetchMetrics(
+  url: string,
+  signal?: AbortSignal
+): Promise<MetricsResponse> {
   const res = await fetch(url, { mode: "cors", cache: "no-store", signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
