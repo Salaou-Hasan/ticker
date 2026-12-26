@@ -41,6 +41,7 @@ def write_payload(payload):
 
 
 state = {"meta": {}, "history": [], "best_val": None, "samples": None}
+STAGE_ORDER = {"pretrain_512": 0, "pretrain_1024": 1, "sft": 2}
 
 
 def kaggle_cmd():
@@ -50,6 +51,23 @@ def kaggle_cmd():
     return [sys.executable, "-m", "kaggle"]
 
 
+def kernel_status():
+    try:
+        p = subprocess.run(
+            kaggle_cmd() + ["kernels", "status", KERNEL],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        out = (p.stdout or "") + (p.stderr or "")
+        for token in ("RUNNING", "QUEUED", "COMPLETE", "ERROR", "CANCEL_REQUESTED", "CANCEL_ACKNOWLEDGED"):
+            if token in out.upper():
+                return token
+    except Exception:
+        pass
+    return None
+
+
 def run_once():
     meta = state["meta"]
     history = state["history"]
@@ -57,6 +75,7 @@ def run_once():
     samples = state["samples"]
     last_step = history[-1].get("step", 0) if history else 0
     last_stage = meta.get("stage")
+    skip_stage = None  # ignore replayed earlier-stage lines after a log-stream reconnect
     cmd = kaggle_cmd() + ["kernels", "logs", "-f", KERNEL]
     proc = subprocess.Popen(
         cmd,
@@ -73,19 +92,38 @@ def run_once():
             if line.startswith("LIVE_META "):
                 try:
                     new_meta = json.loads(line[len("LIVE_META "):])
-                    if new_meta.get("stage") and last_stage and new_meta.get("stage") != last_stage:
-                        # Transitioned from pretrain -> sft; start fresh chart series.
-                        history = []
-                        last_step = 0
-                        best_val = None
-                        samples = None
-                    meta = new_meta
-                    last_stage = meta.get("stage")
-                    state["meta"] = meta
+                    new_stage = new_meta.get("stage")
+                    if new_stage and last_stage and new_stage != last_stage:
+                        new_rank = STAGE_ORDER.get(new_stage, 999)
+                        last_rank = STAGE_ORDER.get(last_stage, 999)
+                        if new_rank > last_rank:
+                            # Forward stage transition (e.g. pretrain_512 -> pretrain_1024).
+                            history = []
+                            last_step = 0
+                            best_val = None
+                            samples = None
+                            meta = new_meta
+                            last_stage = new_stage
+                            skip_stage = None
+                            state["meta"] = meta
+                            state["history"] = history
+                            state["best_val"] = best_val
+                            state["samples"] = samples
+                        else:
+                            # Replayed earlier stage from a restarted log stream; skip it.
+                            skip_stage = new_stage
+                    else:
+                        meta = new_meta
+                        last_stage = new_stage or last_stage
+                        if new_stage == last_stage:
+                            skip_stage = None
+                        state["meta"] = meta
                 except Exception:
                     pass
                 continue
             if not (line.startswith("LIVE_METRIC ") or line.startswith("LIVE_DONE ")):
+                continue
+            if skip_stage is not None:
                 continue
             status = "done" if line.startswith("LIVE_DONE ") else "training"
             try:
@@ -167,6 +205,38 @@ def main():
                 return
         except Exception as e:
             print("live_sync error:", e, flush=True)
+
+        ks = kernel_status()
+        if ks and ks not in ("RUNNING", "QUEUED"):
+            # Kernel is no longer running; don't keep replaying the log stream.
+            payload = {
+                "status": "error" if ks == "ERROR" else "done",
+                "model": state["meta"].get("model", "Ticker"),
+                "stage": state["meta"].get("stage"),
+                "latest": state["history"][-1] if state["history"] else None,
+                "history": state["history"],
+                "best_val": state["best_val"],
+                "n_params": state["meta"].get("n_params"),
+                "step": (state["history"][-1].get("step") if state["history"] else state["meta"].get("step")),
+                "total_steps": state["meta"].get("total_steps"),
+                "n_tokens": state["meta"].get("n_tokens"),
+                "train_tokens": state["meta"].get("train_tokens"),
+                "val_tokens": state["meta"].get("val_tokens"),
+                "tokens_seen": (state["history"][-1].get("tokens_seen") if state["history"] else None),
+                "tokens_total": state["meta"].get("tokens_total"),
+                "tokens_remaining": (state["history"][-1].get("tokens_remaining") if state["history"] else None),
+                "grad_clip": state["meta"].get("grad_clip"),
+                "git_sha": state["meta"].get("git_sha"),
+                "dataset_fingerprint": state["meta"].get("dataset_fingerprint"),
+                "tokenizer_fingerprint": state["meta"].get("tokenizer_fingerprint"),
+                "samples": state["samples"],
+                "gpu": state["meta"].get("gpu"),
+                "gpu_count": state["meta"].get("gpu_count"),
+            }
+            write_payload(payload)
+            print(f"live_sync: kernel status {ks}; marked {payload['status']}", flush=True)
+            return
+
         print("live_sync: log stream closed, reconnecting...", flush=True)
         time.sleep(5)
 
