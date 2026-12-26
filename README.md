@@ -28,10 +28,11 @@ Live training metrics and eval samples are viewed in a Next.js dashboard.
 - `evaluation.py` - fixed conversational eval prompts, deterministic val loss, `git_sha()`
 - `kaggle_trainer.py` - DDP `torchrun` two-stage trainer for Kaggle GPU T4 x2
 - `make_kaggle_notebook.py` - generates `kaggle_train.ipynb` and `kaggle_kernel/kaggle_train.ipynb`
-- `live_sync.py` - streams Kaggle logs (both stages + eval samples) into `metrics.json`
+- `live_sync.py` - streams Kaggle logs (both stages + eval samples) into `metrics.json` and archives completed stages
+- `history_store.py` - persists completed runs to `dashboard/public/history.json`
 - `serve_api.py` - local HTTP API for `/metrics` and localhost-only multi-turn SSE `/generate`
 - `serve_local.py` - local CLI chat with multi-turn history (`/reset`) and token streaming
-- `dashboard/` - Next.js live dashboard (dark theme, domain val loss, eval samples)
+- `dashboard/` - Next.js live dashboard (dark theme, domain val loss, eval samples) and independent `/history` archive view
 - `tests/` - pytest unit and integration tests
 
 ## Train on Kaggle (GPU T4 x2)
@@ -67,6 +68,13 @@ proxy, which forwards to `METRICS_API_URL` server-side (default
 `http://127.0.0.1:8000/metrics`), so the upstream URL is never exposed in the UI
 or browser bundle. The dashboard polls once per second using partial
 `?since=<step>` updates and pauses while the browser tab is hidden.
+
+The `/history` section is independent of the live feed: it loads the static
+`dashboard/public/history.json` snapshot once, with its own run selector,
+charts, metrics tables, and eval samples. `live_sync.py` appends completed
+stages to that archive, so old trainings stay viewable after the live
+dashboard moves on to a new stage. You can also open it from the `history`
+link in the dashboard navigation.
 
 While Kaggle trains:
 ```bash

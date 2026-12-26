@@ -45,8 +45,24 @@ export type MetricsResponse = {
   samples?: EvalSample[] | null;
 };
 
+// Archived completed runs served as a static snapshot, separate from the live feed.
+export type HistoryRun = MetricsResponse & {
+  id: string;
+  label?: string | null;
+  note?: string | null;
+  source?: string | null;
+  archived_at?: string | null;
+};
+
+export type HistoryArchive = {
+  version?: number;
+  updated_at?: string | null;
+  runs: HistoryRun[];
+};
+
 // Same-origin proxy route; the upstream metrics URL stays server-side.
 export const API_URL = "/api/metrics";
+export const HISTORY_URL = "/history.json";
 
 export async function fetchMetrics(
   url: string,
@@ -55,4 +71,16 @@ export async function fetchMetrics(
   const res = await fetch(url, { cache: "no-store", signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
+}
+
+export async function fetchHistory(
+  signal?: AbortSignal
+): Promise<HistoryArchive> {
+  const res = await fetch(HISTORY_URL, { cache: "no-store", signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as HistoryArchive;
+  return {
+    ...data,
+    runs: Array.isArray(data?.runs) ? data.runs : [],
+  };
 }

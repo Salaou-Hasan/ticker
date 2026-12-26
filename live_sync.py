@@ -16,8 +16,13 @@ import subprocess
 import sys
 import time
 
+from history_store import archive_run
+
 KERNEL = os.environ.get("KAGGLE_KERNEL", "witherunin/chatbot-from-scratch-kaggle")
 OUT = os.environ.get("LIVE_METRICS_FILE", "metrics.json")
+HISTORY_OUT = os.environ.get("LIVE_HISTORY_FILE") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "dashboard", "public", "history.json"
+)
 
 
 def write_payload(payload):
@@ -49,6 +54,14 @@ def kaggle_cmd():
     if exe:
         return [exe]
     return [sys.executable, "-m", "kaggle"]
+
+
+def archive_current(meta, history, best_val, samples):
+    try:
+        if history:
+            archive_run(HISTORY_OUT, meta, list(history), best_val, samples)
+    except Exception as e:
+        print("live_sync: history archive failed:", e, flush=True)
 
 
 def kernel_status():
@@ -105,6 +118,7 @@ def run_once():
                                     "best_val": best_val,
                                     "samples": samples,
                                 }
+                                archive_current(meta, history, best_val, samples)
                             history = []
                             last_step = 0
                             best_val = None
@@ -186,6 +200,7 @@ def run_once():
             write_payload(payload)
             if status == "done":
                 stage_name = str(meta.get("stage") or "")
+                archive_current(meta, history, best_val, samples)
                 print(f"live_sync: done [{stage_name}] at step {step}", flush=True)
                 if stage_name.startswith("pretrain"):
                     # Stay connected to pick up pretrain_1024 / Stage 2 SFT automatically.
