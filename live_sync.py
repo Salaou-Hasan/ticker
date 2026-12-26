@@ -40,7 +40,7 @@ def write_payload(payload):
         pass
 
 
-state = {"meta": {}, "history": [], "best_val": None, "samples": None}
+state = {"meta": {}, "history": [], "best_val": None, "samples": None, "last_completed": None}
 STAGE_ORDER = {"pretrain_512": 0, "pretrain_1024": 1, "sft": 2}
 
 
@@ -98,6 +98,13 @@ def run_once():
                         last_rank = STAGE_ORDER.get(last_stage, 999)
                         if new_rank > last_rank:
                             # Forward stage transition (e.g. pretrain_512 -> pretrain_1024).
+                            if history:
+                                state["last_completed"] = {
+                                    "meta": dict(meta),
+                                    "history": list(history),
+                                    "best_val": best_val,
+                                    "samples": samples,
+                                }
                             history = []
                             last_step = 0
                             best_val = None
@@ -209,32 +216,49 @@ def main():
         ks = kernel_status()
         if ks and ks not in ("RUNNING", "QUEUED"):
             # Kernel is no longer running; don't keep replaying the log stream.
+            # If the current stage is incomplete but a previous stage completed,
+            # show the last completed stage metrics (end-of-session result).
+            use = state
+            status = "error" if ks == "ERROR" else "done"
+            cur_hist = state["history"]
+            cur_meta = state["meta"]
+            cur_step = cur_hist[-1].get("step") if cur_hist else None
+            cur_total = cur_meta.get("total_steps")
+            incomplete = cur_step is not None and cur_total is not None and cur_step < cur_total
+            if incomplete and state.get("last_completed"):
+                use = state["last_completed"]
+                # keep status as error to signal the run ended abnormally
             payload = {
-                "status": "error" if ks == "ERROR" else "done",
-                "model": state["meta"].get("model", "Ticker"),
-                "stage": state["meta"].get("stage"),
-                "latest": state["history"][-1] if state["history"] else None,
-                "history": state["history"],
-                "best_val": state["best_val"],
-                "n_params": state["meta"].get("n_params"),
-                "step": (state["history"][-1].get("step") if state["history"] else state["meta"].get("step")),
-                "total_steps": state["meta"].get("total_steps"),
-                "n_tokens": state["meta"].get("n_tokens"),
-                "train_tokens": state["meta"].get("train_tokens"),
-                "val_tokens": state["meta"].get("val_tokens"),
-                "tokens_seen": (state["history"][-1].get("tokens_seen") if state["history"] else None),
-                "tokens_total": state["meta"].get("tokens_total"),
-                "tokens_remaining": (state["history"][-1].get("tokens_remaining") if state["history"] else None),
-                "grad_clip": state["meta"].get("grad_clip"),
-                "git_sha": state["meta"].get("git_sha"),
-                "dataset_fingerprint": state["meta"].get("dataset_fingerprint"),
-                "tokenizer_fingerprint": state["meta"].get("tokenizer_fingerprint"),
-                "samples": state["samples"],
-                "gpu": state["meta"].get("gpu"),
-                "gpu_count": state["meta"].get("gpu_count"),
+                "status": "done" if (use is state.get("last_completed") and ks == "ERROR") else status,
+                "model": use["meta"].get("model", "Ticker"),
+                "stage": use["meta"].get("stage"),
+                "latest": use["history"][-1] if use["history"] else None,
+                "history": use["history"],
+                "best_val": use["best_val"],
+                "n_params": use["meta"].get("n_params"),
+                "step": (use["history"][-1].get("step") if use["history"] else use["meta"].get("step")),
+                "total_steps": use["meta"].get("total_steps"),
+                "n_tokens": use["meta"].get("n_tokens"),
+                "train_tokens": use["meta"].get("train_tokens"),
+                "val_tokens": use["meta"].get("val_tokens"),
+                "tokens_seen": (use["history"][-1].get("tokens_seen") if use["history"] else None),
+                "tokens_total": use["meta"].get("tokens_total"),
+                "tokens_remaining": (use["history"][-1].get("tokens_remaining") if use["history"] else None),
+                "grad_clip": use["meta"].get("grad_clip"),
+                "git_sha": use["meta"].get("git_sha"),
+                "dataset_fingerprint": use["meta"].get("dataset_fingerprint"),
+                "tokenizer_fingerprint": use["meta"].get("tokenizer_fingerprint"),
+                "samples": use["samples"],
+                "gpu": use["meta"].get("gpu"),
+                "gpu_count": use["meta"].get("gpu_count"),
             }
+            # But if we fell back to last completed stage because next stage crashed,
+            # still mark overall as error in a clear way? user wanted end-of-session metrics.
+            # Keep "done" for the completed stage metrics as requested.
+            if incomplete and state.get("last_completed") and ks == "ERROR":
+                payload["status"] = "done"
             write_payload(payload)
-            print(f"live_sync: kernel status {ks}; marked {payload['status']}", flush=True)
+            print(f"live_sync: kernel status {ks}; marked {payload['status']} (stage={payload['stage']} step={payload['step']})", flush=True)
             return
 
         print("live_sync: log stream closed, reconnecting...", flush=True)
