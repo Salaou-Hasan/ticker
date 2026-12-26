@@ -204,6 +204,9 @@ export default function Dashboard() {
   const [logScale, setLogScale] = useState(false);
   const [tab, setTab] = useState("overview");
   const [utc, setUtc] = useState("");
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
 
   const inFlightRef = useRef<AbortController | null>(null);
   const lastStepRef = useRef(0);
@@ -296,6 +299,32 @@ export default function Dashboard() {
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia("(max-width: 700px)").matches;
+    setIsMobile(mobile);
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone === true;
+    setIsStandalone(standalone);
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as any);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setIsStandalone(true);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
   }, []);
 
   const history = useMemo(() => data?.history ?? [], [data]);
@@ -450,6 +479,31 @@ export default function Dashboard() {
 
       <main className="main">
         <div id="overview" className="anchor" />
+
+        {isMobile && !isStandalone && installPrompt && (
+          <div className="install-bar">
+            <div className="install-copy">
+              <span className="install-title">Install Ticker</span>
+              <span className="install-sub">Add to your home screen for a full app experience.</span>
+            </div>
+            <button
+              type="button"
+              className="install-btn"
+              onClick={async () => {
+                try {
+                  installPrompt.prompt();
+                  await installPrompt.userChoice;
+                } catch {
+                  // ignore
+                } finally {
+                  setInstallPrompt(null);
+                }
+              }}
+            >
+              Install
+            </button>
+          </div>
+        )}
 
         {error && data && (
           <div className="warn-bar">

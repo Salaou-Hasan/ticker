@@ -658,6 +658,37 @@ input[type="range"]::-moz-range-thumb {
 .log-table tbody tr:last-child td { border-bottom: none; }
 .log-table tbody tr:hover td { background: #141416; }
 
+/* ---------- install (mobile PWA) ---------- */
+
+.install-bar {
+  margin-top: 14px;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #111713;
+  border: 1px solid #1f3a2a;
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.install-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.install-title { font-size: 13px; font-weight: 600; color: #ededef; }
+.install-sub { font-size: 11px; color: #8b8b93; line-height: 1.4; }
+.install-btn {
+  background: #22c55e;
+  color: #0a0a0b;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.install-btn:hover { background: #2dd96a; }
+
 /* ---------- empty / source ---------- */
 
 .empty-card {
@@ -754,6 +785,7 @@ input[type="range"]::-moz-range-thumb {
 /* ---------- phone ---------- */
 
 @media (max-width: 700px) {
+  .install-bar { display: flex; }
   /* No backdrop-filter here: it would trap the fixed bottom nav inside the header. */
   .topbar {
     background: #0a0a0b;
