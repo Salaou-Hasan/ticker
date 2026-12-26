@@ -46,6 +46,13 @@ Live training metrics and eval samples are viewed in a Next.js dashboard.
    CKPT=best.pt python serve_local.py
    ```
 
+### Resume after an interruption
+Attach a private Kaggle Dataset containing `best_pretrain.pt` and list it in
+`kernel-metadata.json` under `dataset_sources` (e.g.
+`witherunin/ticker-pretrain-ckpt`). The notebook seeds it as both
+`best_pretrain.pt` and `latest_pretrain.pt` in `/kaggle/working`, skips
+stage 1a, and resumes stage 1b from `ckpt["step"] + 1`.
+
 Local scripts read `HF_TOKEN` from `.env` (gitignored, never committed).
 
 ## Local & Live Dashboard

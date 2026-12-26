@@ -77,6 +77,8 @@ MODEL_NAME = "Ticker"
 DATA_DIR = os.path.join(WORK_DIR, "data")
 # Point to an attached Kaggle Dataset directory to reuse pre-tokenized uint16 shards.
 PREBUILT_CACHE_DIR = os.environ.get("PREBUILT_CACHE_DIR", "")
+# Optional attached checkpoint dataset to resume stage 1b / SFT after an interruption.
+PREBUILT_CKPT_DIR = os.environ.get("PREBUILT_CKPT_DIR", "")
 CACHE_ROOT = PREBUILT_CACHE_DIR if (PREBUILT_CACHE_DIR and os.path.exists(PREBUILT_CACHE_DIR)) else os.path.join(WORK_DIR, "token_cache")
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(CACHE_ROOT, exist_ok=True)
@@ -108,7 +110,20 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 print("torch:", torch.__version__, "device:", device, "cache:", CACHE_ROOT)
 if device == "cuda":
     n = torch.cuda.device_count()
-    print("gpus:", n, [torch.cuda.get_device_name(i) for i in range(n)])""")
+    print("gpus:", n, [torch.cuda.get_device_name(i) for i in range(n)])
+
+def _find_prebuilt_ckpt():
+    candidates = []
+    if PREBUILT_CKPT_DIR:
+        candidates.append(PREBUILT_CKPT_DIR)
+    if os.path.isdir("/kaggle/input"):
+        for name in sorted(os.listdir("/kaggle/input")):
+            candidates.append(os.path.join("/kaggle/input", name))
+    for d in candidates:
+        p = os.path.join(d, "best_pretrain.pt")
+        if os.path.exists(p):
+            return p
+    return None""")
 
 code(r"""# Load canonical modules
 sys.path.insert(0, WORK_DIR)
@@ -262,7 +277,27 @@ def run_stage(cfg_path, label):
         raise RuntimeError(f"{label} failed with exit code {rc}")
     print(f"=== {label} finished ===", flush=True)
 
-run_stage(os.path.join(WORK_DIR, "pretrain_512_config.json"), "stage1a_pretrain_512")
+import shutil
+
+def seed_resume_checkpoint():
+    src = _find_prebuilt_ckpt()
+    if not src:
+        print("no attached resume checkpoint; starting from stage1a", flush=True)
+        return
+    dst_best = os.path.join(WORK_DIR, "best_pretrain.pt")
+    dst_latest = os.path.join(WORK_DIR, "latest_pretrain.pt")
+    if not os.path.exists(dst_best):
+        shutil.copyfile(src, dst_best)
+        print("seeded best_pretrain.pt from", src, flush=True)
+    if not os.path.exists(dst_latest):
+        shutil.copyfile(dst_best, dst_latest)
+        print("seeded latest_pretrain.pt from", dst_best, flush=True)
+
+seed_resume_checkpoint()
+if os.path.exists(os.path.join(WORK_DIR, "latest_pretrain.pt")):
+    print("stage1a skipped: resuming stage1b from existing checkpoint", flush=True)
+else:
+    run_stage(os.path.join(WORK_DIR, "pretrain_512_config.json"), "stage1a_pretrain_512")
 run_stage(os.path.join(WORK_DIR, "pretrain_1024_config.json"), "stage1b_pretrain_1024")
 run_stage(os.path.join(WORK_DIR, "sft_config.json"), "stage2_sft")""")
 
