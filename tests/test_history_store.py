@@ -66,13 +66,14 @@ def test_archive_run_preserves_existing_manual_runs(tmp_path):
     assert len(data["runs"]) == 2
 
 
-def test_committed_history_snapshot_has_completed_pretrain_runs():
+def test_committed_history_snapshot_has_completed_runs():
     path = ROOT / "dashboard" / "public" / "history.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     runs = {r["stage"]: r for r in data["runs"]}
-    assert {"pretrain_512", "pretrain_1024"} <= set(runs)
+    assert {"pretrain_512", "pretrain_1024", "sft"} <= set(runs)
     p512 = runs["pretrain_512"]
     p1024 = runs["pretrain_1024"]
+    sft = runs["sft"]
     assert len(p512["history"]) == 4000
     assert p512["history"][0]["step"] == 1
     assert p512["history"][-1]["step"] == 4000
@@ -80,3 +81,7 @@ def test_committed_history_snapshot_has_completed_pretrain_runs():
     assert len(p1024["history"]) == 1000
     assert [h["step"] for h in p1024["history"]] == list(range(1, 1001))
     assert p1024["best_val"] is not None
+    assert len(sft["history"]) == 1000
+    assert [h["step"] for h in sft["history"]] == list(range(1, 1001))
+    assert sft["best_val"] is not None
+    assert len(sft["samples"] or []) == 4
