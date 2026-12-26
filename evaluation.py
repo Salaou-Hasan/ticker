@@ -113,20 +113,26 @@ def generate_samples(
     marker = f"{ASSISTANT_TOKEN}\n"
     stop_ids = {tokenizer.special_tokens[END_TURN]}
     convs = EVAL_CONVERSATIONS[:limit] if limit is not None else EVAL_CONVERSATIONS
+    # Training keeps fp32 weights + an fp16 residual stream; run sampling under
+    # fp16 autocast so linear layers receive matching dtypes (raw weights).
+    amp_ctx = torch.amp.autocast(
+        "cuda", dtype=torch.float16, enabled=(torch.device(device).type == "cuda")
+    )
     for conv in convs:
         prompt = build_prompt(conv)
         ids = tokenizer.encode(prompt)
         idx = torch.tensor([ids], dtype=torch.long, device=device)
-        out = model.generate(
-            idx,
-            max_new_tokens=max_new_tokens,
-            temperature=temperature,
-            top_k=top_k,
-            top_p=top_p,
-            min_p=min_p,
-            repetition_penalty=repetition_penalty,
-            stop_token_ids=stop_ids,
-        )
+        with amp_ctx:
+            out = model.generate(
+                idx,
+                max_new_tokens=max_new_tokens,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                min_p=min_p,
+                repetition_penalty=repetition_penalty,
+                stop_token_ids=stop_ids,
+            )
         text = tokenizer.decode(out[0].tolist())
         pos = text.rfind(marker)
         if pos >= 0:
