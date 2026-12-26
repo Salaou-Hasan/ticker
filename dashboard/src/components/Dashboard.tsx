@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { API_URL, fetchMetrics, type Metric, type MetricsResponse } from "@/lib/metrics";
-import { compact, lastAndDelta, nf, sci } from "@/lib/format";
+import { compact, formatDuration, lastAndDelta, nf, sci } from "@/lib/format";
 import UPlotChart, { type ChartSeries } from "@/components/UPlotChart";
 
 type SeriesDef = {
@@ -323,6 +323,28 @@ export default function Dashboard() {
       : null;
   const tokensPct = tokensPctNum != null ? tokensPctNum.toFixed(1) + "%" : null;
 
+  // ETA: remaining steps x average observed step time.
+  const totalSteps = data?.total_steps ?? null;
+  const currentStep = latestStep ?? data?.step ?? null;
+  const remainingSteps =
+    totalSteps != null && currentStep != null
+      ? Math.max(0, totalSteps - currentStep)
+      : null;
+  const recentStepTimes = history
+    .slice(-5)
+    .map((m) => m.step_time)
+    .filter((v) => typeof v === "number" && v > 0);
+  const avgStepTime =
+    recentStepTimes.length > 0
+      ? recentStepTimes.reduce((a, b) => a + b, 0) / recentStepTimes.length
+      : null;
+  const etaSeconds =
+    remainingSteps != null && avgStepTime != null
+      ? remainingSteps * avgStepTime
+      : null;
+  const etaLabel =
+    etaSeconds != null ? `≈ ${formatDuration(etaSeconds)}` : null;
+
   const gpuAll = Array.isArray(latest?.gpu_mem_gb_all) && latest!.gpu_mem_gb_all!.length
     ? latest!.gpu_mem_gb_all!.map((v) => Number(v))
     : null;
@@ -408,6 +430,12 @@ export default function Dashboard() {
                 {latestStep ?? "—"} / {data?.total_steps ?? "—"}
               </span>
             </div>
+            {etaLabel && (
+              <div className="meta">
+                <span className="k">eta</span>
+                <span className="v">{etaLabel}</span>
+              </div>
+            )}
             <div className="meta">
               <span className="k">best val</span>
               <span className="v">{nf(data?.best_val, 3)}</span>
@@ -452,9 +480,6 @@ export default function Dashboard() {
                   <div className="run-chips">
                     <span className="chip">{status}</span>
                     {data.gpu && <span className="chip">{data.gpu}</span>}
-                    {data.n_tokens != null && (
-                      <span className="chip">{compact(data.n_tokens)} dataset tokens</span>
-                    )}
                     {data.git_sha && <span className="chip chip-mono">{data.git_sha}</span>}
                     {data.dataset_fingerprint && (
                       <span className="chip chip-mono">

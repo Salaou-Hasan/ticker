@@ -13,6 +13,16 @@ export const compact = (v: number | null | undefined): string => {
 export const sci = (v: number | null | undefined): string =>
   v == null || Number.isNaN(v) ? "—" : v.toExponential(2);
 
+export const formatDuration = (seconds: number | null | undefined): string => {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return "—";
+  const total = Math.round(seconds);
+  if (total < 60) return `${total} s`;
+  const h = Math.floor(total / 3600);
+  const m = Math.round((total % 3600) / 60);
+  if (h > 0) return `${h} h ${m} min`;
+  return `${m} min`;
+};
+
 export function fmtTick(v: number): string {
   const a = Math.abs(v);
   if (a === 0) return "0";

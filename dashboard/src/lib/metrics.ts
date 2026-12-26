@@ -33,9 +33,6 @@ export type MetricsResponse = {
   n_params?: number | null;
   gpu?: string | null;
   gpu_count?: number | null;
-  n_tokens?: number | null;
-  train_tokens?: number | null;
-  val_tokens?: number | null;
   tokens_seen?: number | null;
   tokens_total?: number | null;
   tokens_remaining?: number | null;
