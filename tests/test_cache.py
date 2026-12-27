@@ -1,5 +1,13 @@
+import torch
+
 from tokenizer import ConversationalTokenizer
-from data_cache import EpochBatchSampler, build_cache, build_text_cache, compute_doc_ids
+from data_cache import (
+    EpochBatchSampler,
+    build_cache,
+    build_text_cache,
+    compute_doc_ids,
+    unpack_tokens,
+)
 
 tok = ConversationalTokenizer()
 
@@ -10,11 +18,17 @@ def test_cache_build_reuse(tmp_path):
     cfg = {"block_size": 8}
     ds1 = build_cache(convs, tok, "all_tokens", d, "ds1", cfg)
     assert len(ds1) > 0
-    assert ds1.dtype.name == "uint16"
+    assert ds1.metadata["dtype"] == "uint16"
+    assert ds1.storage_dtype == torch.int16
     ds2 = build_cache(convs, tok, "all_tokens", d, "ds1", cfg)
     assert ds1.fingerprint == ds2.fingerprint
     x, y, m = ds2.get_batch(2, 4)
     assert x.shape == (2, 4)
+    # Raw int16 storage must round-trip vocab ids above 32767 exactly.
+    raw = torch.tensor([0, 50257, 50260, 65535, 42], dtype=torch.int32)
+    packed = raw.to(torch.int16)
+    assert packed.tolist()[1] < 0
+    assert torch.equal(unpack_tokens(packed), raw.long())
 
 
 def test_cache_invalidation(tmp_path):
@@ -38,8 +52,6 @@ def test_memmap_range(tmp_path):
 
 
 def test_text_cache_doc_ids_and_epoch_sampler(tmp_path):
-    import numpy as np
-
     boundary_id = tok.special_tokens["<|end_conversation|>"]
     ds = build_text_cache(
         ["Hello world one two three.", "Second document four five six."] * 4,
@@ -48,7 +60,7 @@ def test_text_cache_doc_ids_and_epoch_sampler(tmp_path):
         "prose_test",
         {"block_size": 8},
     )
-    assert ds.dtype.name == "uint16"
+    assert ds.metadata["dtype"] == "uint16"
     assert ds.domain == "prose"
 
     val_a = ds.get_val_batches(2, 8, 2, seed=42, doc_boundary_id=boundary_id)
@@ -65,6 +77,6 @@ def test_text_cache_doc_ids_and_epoch_sampler(tmp_path):
     fx, fy, fm = fast_sampler.next_batch()
     assert fx.shape == (2, 8) and fm is None
 
-    doc_ids = compute_doc_ids(np.array([[1, boundary_id, 2, 3, boundary_id, 4]]), boundary_id)
+    doc_ids = compute_doc_ids(torch.tensor([[1, boundary_id, 2, 3, boundary_id, 4]]), boundary_id)
     assert doc_ids.tolist() == [[0, 0, 1, 1, 1, 2]]
 

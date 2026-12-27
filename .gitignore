@@ -15,3 +15,8 @@ _tunnel_url.txt
 _*.log
 _vercel_login*
 dashboard/.vercel/
+_klog.txt
+_klog.err.txt
+_latest_log.txt
+_v17_clean.txt
+_v17_log.txt

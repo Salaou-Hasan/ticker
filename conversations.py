@@ -27,6 +27,92 @@ def format_conversation(messages: List[Dict[str, str]]) -> str:
     return "\n\n".join(turns) + END_CONVERSATION
 
 
+def encode_conversations_batch(conversations, tokenizer, loss_mode="assistant_only", batch_size=256):
+    """Fast batched encoder equivalent to ``encode_conversation``.
+
+    Tokenizes message contents with tiktoken's multi-threaded ordinary batch
+    encoder and inserts our special role/boundary tokens manually (so raw
+    content can never smuggle in special tokens). Yields (ids, mask) pairs
+    per conversation.
+    """
+    if loss_mode not in ("all_tokens", "assistant_only"):
+        raise ValueError(f"Unknown loss_mode: {loss_mode}")
+    sp = tokenizer.special_tokens
+    user_id = sp[USER_TOKEN]
+    asst_id = sp[ASSISTANT_TOKEN]
+    end_turn_id = sp[END_TURN]
+    end_conv_id = sp[END_CONVERSATION]
+    sep_ids = tokenizer.encode_ordinary("\n\n") if hasattr(tokenizer, "encode_ordinary") else tokenizer.encode("\n\n")
+
+    def _ordinary_batch(texts):
+        if hasattr(tokenizer, "encode_ordinary_batch"):
+            return tokenizer.encode_ordinary_batch(texts)
+        if hasattr(tokenizer, "encode_ordinary"):
+            return [tokenizer.encode_ordinary(t) for t in texts]
+        return [tokenizer.encode(t, allowed_special=None) for t in texts]
+
+    buf = []
+
+    def _flush(buf):
+        texts = []
+        metas = []  # per conv list of roles in flattened order count
+        conv_roles = []
+        for msgs in buf:
+            roles_for_conv = []
+            for role, content in msgs:
+                texts.append("\n" + content)
+                roles_for_conv.append(role)
+            conv_roles.append(roles_for_conv)
+        encoded = _ordinary_batch(texts)
+        out = []
+        pos = 0
+        for msgs, roles in zip(buf, conv_roles):
+            ids = []
+            mask = []
+            for j, (role, _content) in enumerate(msgs):
+                if j > 0:
+                    ids.extend(sep_ids)
+                    mask.extend([0] * len(sep_ids))
+                content_ids = encoded[pos]
+                pos += 1
+                if role == "user":
+                    toks = [user_id] + content_ids + [end_turn_id]
+                    labels = [0] * len(toks)
+                else:
+                    toks = [asst_id] + content_ids + [end_turn_id]
+                    labels = [1] * len(toks)
+                ids.extend(toks)
+                mask.extend(labels)
+            has_assistant = any(r == "assistant" for r in roles)
+            ids.append(end_conv_id)
+            mask.append(1 if has_assistant else 0)
+            if loss_mode == "all_tokens":
+                mask = [1] * len(ids)
+            out.append((ids, mask))
+        return out
+
+    for conv in conversations:
+        msgs = []
+        ok = True
+        for msg in conv:
+            role = msg.get("role")
+            content = (msg.get("content") or "").strip()
+            if not content:
+                continue
+            if role not in ("user", "assistant"):
+                ok = False
+                break
+            msgs.append((role, content))
+        if not ok or not msgs:
+            continue
+        buf.append(msgs)
+        if len(buf) >= batch_size:
+            yield from _flush(buf)
+            buf = []
+    if buf:
+        yield from _flush(buf)
+
+
 def encode_conversation(messages, tokenizer, loss_mode="all_tokens"):
     """Encode a conversation and return token ids plus a per-token loss mask.
 

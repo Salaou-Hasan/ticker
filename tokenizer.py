@@ -41,6 +41,20 @@ class ConversationalTokenizer:
     def encode(self, text, allowed_special="all"):
         return list(self._encoding.encode(text, allowed_special=allowed_special))
 
+    def encode_ordinary(self, text):
+        """Encode text as ordinary BPE (never emits special tokens)."""
+        return list(self.base.encode_ordinary(text))
+
+    def encode_ordinary_batch(self, texts, num_threads=8):
+        """Fast multi-threaded ordinary BPE encoding (Rust tiktoken batch path)."""
+        texts = list(texts)
+        if not texts:
+            return []
+        try:
+            return [list(ids) for ids in self.base.encode_ordinary_batch(texts, num_threads=num_threads)]
+        except Exception:
+            return [list(self.base.encode_ordinary(t)) for t in texts]
+
     def decode(self, ids):
         return self._encoding.decode(list(ids))
 

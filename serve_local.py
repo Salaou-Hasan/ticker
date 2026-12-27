@@ -5,7 +5,16 @@ import torch
 sys.path.insert(0, os.path.dirname(__file__))
 from model import GPT
 
-CKPT = os.environ.get("CKPT", "best.pt")
+
+def _resolve_ckpt(path):
+    candidates = [path, os.path.join("models", path), "eval_artifacts/kaggle_output/best.pt", "models/best_pretrain.pt"]
+    for c in candidates:
+        if c and os.path.exists(c) and os.path.getsize(c) > 0:
+            return c
+    return path
+
+
+CKPT = _resolve_ckpt(os.environ.get("CKPT", "best.pt"))
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
 ckpt = torch.load(CKPT, map_location="cpu", weights_only=False)
@@ -19,12 +28,14 @@ model.eval().to(device)
 use_conv = cfg.get("vocab_size", 0) >= 50261
 from tokenizer import StreamingDecoder
 
+padded_vocab_max = None
 if use_conv:
     from tokenizer import ConversationalTokenizer
-    from conversations import END_TURN
+    from conversations import END_TURN, END_CONVERSATION
     from evaluation import build_prompt
     tok = ConversationalTokenizer()
-    stop_ids = {tok.special_tokens[END_TURN]}
+    stop_ids = {tok.special_tokens[END_TURN], tok.special_tokens[END_CONVERSATION]}
+    padded_vocab_max = len(tok.special_tokens) + 50257
 else:
     import tiktoken
     tok = tiktoken.get_encoding("gpt2")
@@ -60,6 +71,7 @@ def stream_reply(messages, max_new_tokens=128, temperature=0.8, top_k=50, top_p=
         min_p=min_p,
         repetition_penalty=repetition_penalty,
         stop_token_ids=stop_ids,
+        vocab_mask_max=padded_vocab_max,
     ):
         piece = decoder.decode_token(tok_t.item())
         if piece:

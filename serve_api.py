@@ -13,7 +13,17 @@ sys.path.insert(0, os.path.dirname(__file__))
 from model import GPT
 
 METRICS_FILE = os.environ.get("METRICS_FILE", "metrics.json")
-CKPT = os.environ.get("CKPT", "best.pt")
+
+
+def _resolve_ckpt(path):
+    candidates = [path, os.path.join("models", path), "eval_artifacts/kaggle_output/best.pt", "models/best_pretrain.pt"]
+    for c in candidates:
+        if c and os.path.exists(c) and os.path.getsize(c) > 0:
+            return c
+    return path
+
+
+CKPT = _resolve_ckpt(os.environ.get("CKPT", "best.pt"))
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 
@@ -22,13 +32,15 @@ _tok = None
 _device = None
 _conv = False
 _end_turn_id = None
+_end_conv_id = None
 _assistant_marker = None
 _end_turn_str = None
+_padded_vocab_max = None
 _model_lock = threading.Lock()
 
 
 def load_model():
-    global _model, _tok, _device, _conv, _end_turn_id, _assistant_marker, _end_turn_str
+    global _model, _tok, _device, _conv, _end_turn_id, _end_conv_id, _assistant_marker, _end_turn_str, _padded_vocab_max
     if _model is not None:
         return
     with _model_lock:
@@ -46,12 +58,14 @@ def load_model():
         vocab = cfg.get("vocab_size", 50257)
         if vocab >= 50261:
             from tokenizer import ConversationalTokenizer
-            from conversations import ASSISTANT_TOKEN, END_TURN
+            from conversations import ASSISTANT_TOKEN, END_TURN, END_CONVERSATION
             _tok = ConversationalTokenizer()
             _conv = True
             _assistant_marker = ASSISTANT_TOKEN + "\n"
             _end_turn_str = END_TURN
             _end_turn_id = _tok.special_tokens[END_TURN]
+            _end_conv_id = _tok.special_tokens[END_CONVERSATION]
+            _padded_vocab_max = len(_tok.special_tokens) + 50257
         else:
             import tiktoken
             _tok = tiktoken.get_encoding("gpt2")
@@ -86,7 +100,8 @@ def _build_prompt_text(messages, prompt):
                 raise ValueError("messages must end with a user turn")
         else:
             conv = [{"role": "user", "content": prompt}]
-        return build_prompt(conv), {_end_turn_id}
+        stop = {i for i in (_end_turn_id, _end_conv_id) if i is not None}
+        return build_prompt(conv), stop
     if messages is not None:
         if not isinstance(messages, list):
             raise ValueError("messages must be a list")
@@ -247,6 +262,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         min_p=min_p,
                         repetition_penalty=rep_pen,
                         stop_token_ids=stop_ids,
+                        vocab_mask_max=_padded_vocab_max,
                     ):
                         send_piece(decoder.decode_token(tok_t.item()))
                     send_piece(decoder.flush())
@@ -263,11 +279,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     min_p=min_p,
                     repetition_penalty=rep_pen,
                     stop_token_ids=stop_ids,
+                    vocab_mask_max=_padded_vocab_max,
                 )
                 gen_ids = out[0, idx.size(1):].tolist()
                 response = _tok.decode(gen_ids)
-                if _conv and _end_turn_str and _end_turn_str in response:
-                    response = response.split(_end_turn_str, 1)[0]
+                if _conv:
+                    for stop_s in (_end_turn_str, "<|end_conversation|>"):
+                        if stop_s and stop_s in response:
+                            response = response.split(stop_s, 1)[0]
                 response = response.strip() if _conv else response
             except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
                 return

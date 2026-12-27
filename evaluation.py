@@ -1,10 +1,11 @@
 """Fixed conversational evaluation set, deterministic loss, and git helpers."""
 
 import math
+import random
 import subprocess
 import torch
 
-from conversations import USER_TOKEN, ASSISTANT_TOKEN, END_TURN
+from conversations import USER_TOKEN, ASSISTANT_TOKEN, END_TURN, END_CONVERSATION
 
 
 EVAL_CONVERSATIONS = [
@@ -68,6 +69,23 @@ def repetition_ratio(text):
     return repeats / len(tokens)
 
 
+def _decode_safe(tokenizer, ids):
+    try:
+        return tokenizer.decode(ids)
+    except Exception:
+        parts = []
+        for tid in ids:
+            name = getattr(tokenizer, "token_name", lambda _i: None)(int(tid))
+            if name:
+                parts.append(name)
+                continue
+            try:
+                parts.append(tokenizer.decode([int(tid)]))
+            except Exception:
+                parts.append("")
+        return "".join(parts)
+
+
 def avg_repetition(samples):
     if not samples:
         return 0.0
@@ -75,12 +93,14 @@ def avg_repetition(samples):
 
 
 @torch.no_grad()
-def eval_loss_deterministic(model, batches, device, use_cuda=False, loss_mode="all_tokens"):
+def eval_loss_deterministic(model, batches, device, use_cuda=False, loss_mode="all_tokens", amp_dtype=torch.float16):
     """Compute average validation loss over a fixed list of pre-built batches."""
     if not batches:
         return None
+    from data_cache import unpack_tokens
+
     losses = []
-    amp_ctx = torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_cuda)
+    amp_ctx = torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda)
     for batch in batches:
         if len(batch) == 4:
             x, y, m, d = batch
@@ -90,7 +110,12 @@ def eval_loss_deterministic(model, batches, device, use_cuda=False, loss_mode="a
             d = None
         x = x.to(device, non_blocking=use_cuda)
         y = y.to(device, non_blocking=use_cuda)
-        mask = m.to(device, non_blocking=use_cuda) if (loss_mode == "assistant_only" and m is not None) else None
+        if x.dtype in (torch.int16, torch.int32) or y.dtype in (torch.int16, torch.int32):
+            x = unpack_tokens(x) if x.dtype in (torch.int16, torch.int32) else x
+            y = unpack_tokens(y) if y.dtype in (torch.int16, torch.int32) else y
+        mask = None
+        if loss_mode == "assistant_only" and m is not None:
+            mask = m.to(device, non_blocking=use_cuda)
         with amp_ctx:
             _, loss, _ = model(x, y, loss_mask=mask, doc_ids=d, return_logits=False)
         losses.append(float(loss.item()))
@@ -101,24 +126,32 @@ def generate_samples(
     model,
     tokenizer,
     device,
-    max_new_tokens=64,
+    max_new_tokens=128,
     temperature=0.8,
     top_k=50,
     top_p=0.95,
     min_p=0.05,
     repetition_penalty=1.1,
     limit=None,
+    seed=1337,
 ):
     results = []
     marker = f"{ASSISTANT_TOKEN}\n"
-    stop_ids = {tokenizer.special_tokens[END_TURN]}
+    stop_ids = {tokenizer.special_tokens[END_TURN], tokenizer.special_tokens[END_CONVERSATION]}
+    padded_start = len(tokenizer.special_tokens) + 50257
     convs = EVAL_CONVERSATIONS[:limit] if limit is not None else EVAL_CONVERSATIONS
     # Training keeps fp32 weights + an fp16 residual stream; run sampling under
     # fp16 autocast so linear layers receive matching dtypes (raw weights).
     amp_ctx = torch.amp.autocast(
         "cuda", dtype=torch.float16, enabled=(torch.device(device).type == "cuda")
     )
-    for conv in convs:
+    for i, conv in enumerate(convs):
+        if seed is not None:
+            s = int(seed) + i
+            torch.manual_seed(s)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(s)
+            random.seed(s)
         prompt = build_prompt(conv)
         ids = tokenizer.encode(prompt)
         idx = torch.tensor([ids], dtype=torch.long, device=device)
@@ -132,17 +165,30 @@ def generate_samples(
                 min_p=min_p,
                 repetition_penalty=repetition_penalty,
                 stop_token_ids=stop_ids,
+                vocab_mask_max=padded_start,
             )
-        text = tokenizer.decode(out[0].tolist())
+        full_ids = out[0].tolist()
+        gen_ids = full_ids[len(ids):]
+        text = _decode_safe(tokenizer, full_ids)
         pos = text.rfind(marker)
         if pos >= 0:
             text = text[pos + len(marker):]
-        if END_TURN in text:
-            text = text.split(END_TURN, 1)[0]
+        for stop_tok in (END_TURN, END_CONVERSATION):
+            if stop_tok in text:
+                text = text.split(stop_tok, 1)[0]
+        stop_reason = "max_new_tokens"
+        if gen_ids:
+            last = int(gen_ids[-1])
+            if last == tokenizer.special_tokens[END_TURN]:
+                stop_reason = "end_turn"
+            elif last == tokenizer.special_tokens[END_CONVERSATION]:
+                stop_reason = "end_conversation"
         last_user = next((m["content"] for m in reversed(conv) if m.get("role") == "user"), "")
         results.append({
             "prompt": last_user,
             "response": text.strip(),
             "repetition": round(repetition_ratio(text), 4),
+            "stop_reason": stop_reason,
+            "generated_tokens": len(gen_ids),
         })
     return results

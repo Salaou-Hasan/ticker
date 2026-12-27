@@ -156,12 +156,32 @@ export default function UPlotChart({
         setCursor: [
           (u) => {
             if (!tooltip) return;
-            const idx = u.cursor.idx;
-            if (idx == null || idx < 0 || u.data[0][idx] == null) {
+            const current = metaRef.current;
+            let idx = u.cursor.idx;
+            if (idx == null || idx < 0) {
               tooltip.style.display = "none";
               return;
             }
-            const current = metaRef.current;
+            // Snap the hovered index to the nearest plotted step so the
+            // tooltip always shows the exact step, even when the plotted
+            // data has been subsampled (n > maxPts).
+            if (typeof u.cursor.x === "number") {
+              const plotted = u.data[0] || [];
+              let best = -1;
+              let bestD = Infinity;
+              for (let i = 0; i < plotted.length; i++) {
+                const d = Math.abs(plotted[i] - u.cursor.x);
+                if (d < bestD) {
+                  bestD = d;
+                  best = i;
+                }
+              }
+              if (best >= 0) idx = best;
+            }
+            if (u.data[0][idx] == null) {
+              tooltip.style.display = "none";
+              return;
+            }
             tooltip.replaceChildren();
 
             const title = document.createElement("div");

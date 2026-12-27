@@ -12,7 +12,6 @@ import sys
 import threading
 import time
 
-import numpy as np
 import torch
 import torch.distributed as dist
 import torch.nn as nn
@@ -99,35 +98,45 @@ class AsyncPrefetcher:
 
 
 class _MemmapArrayDataset:
-    """Adapter for legacy flat train.bin/val.bin arrays (uint16 or uint32)."""
+    """Pure-PyTorch adapter for legacy flat train.bin/val.bin arrays."""
 
     def __init__(self, data_path, mask_path=None, dtype=None):
-        if dtype is None:
-            dtype = np.uint16
-        self.data = np.memmap(data_path, dtype=dtype, mode="r")
-        self.mask = np.memmap(mask_path, dtype=np.uint8, mode="r") if (mask_path and os.path.exists(mask_path)) else None
+        dtype_name = str(dtype) if dtype is not None else "uint16"
+        self.storage_dtype = torch.int16 if "16" in dtype_name else torch.int32
+        elem = 2 if self.storage_dtype == torch.int16 else 4
+        n_tokens = os.path.getsize(data_path) // elem
+        self.data = torch.from_file(data_path, shared=False, size=n_tokens, dtype=self.storage_dtype)
+        if mask_path and os.path.exists(mask_path):
+            m_n = os.path.getsize(mask_path)
+            self.mask = torch.from_file(mask_path, shared=False, size=m_n, dtype=torch.uint8)
+        else:
+            self.mask = None
         self.fingerprint = None
         self.domain = "default"
 
     def __len__(self):
-        return len(self.data)
+        return int(self.data.numel())
 
     def _pack_starts(self, starts, block_size, doc_boundary_id=None, need_mask=True):
-        from data_cache import compute_doc_ids
-        xs = np.stack([self.data[int(s):int(s) + block_size] for s in starts])
-        ys = np.stack([self.data[int(s) + 1:int(s) + 1 + block_size] for s in starts])
-        if need_mask:
-            if self.mask is not None:
-                ms = np.stack([self.mask[int(s) + 1:int(s) + 1 + block_size] for s in starts])
-            else:
-                ms = np.ones_like(xs, dtype=np.uint8)
-            m = torch.from_numpy(ms.astype(np.float32))
-        else:
-            m = None
-        x = torch.from_numpy(xs.astype(np.int64))
-        y = torch.from_numpy(ys.astype(np.int64))
+        from data_cache import compute_doc_ids, unpack_tokens
+
+        starts_list = starts.tolist() if torch.is_tensor(starts) else list(starts)
+        B = len(starts_list)
+        T = int(block_size)
+        x = torch.empty((B, T), dtype=self.storage_dtype)
+        y = torch.empty((B, T), dtype=self.storage_dtype)
+        m = torch.empty((B, T), dtype=torch.uint8) if need_mask else None
+        for i, s in enumerate(starts_list):
+            s = int(s)
+            x[i] = self.data[s:s + T]
+            y[i] = self.data[s + 1:s + 1 + T]
+            if need_mask:
+                if self.mask is not None:
+                    m[i] = self.mask[s + 1:s + 1 + T]
+                else:
+                    m[i] = 1
         if doc_boundary_id is not None:
-            d = torch.from_numpy(compute_doc_ids(xs, doc_boundary_id)).long()
+            d = compute_doc_ids(unpack_tokens(x), doc_boundary_id)
             return x, y, m, d
         return x, y, m
 
@@ -137,9 +146,10 @@ class _MemmapArrayDataset:
             raise ValueError("dataset smaller than block size")
         total = max(1, n_batches * batch_size)
         if max_start >= total:
-            starts = np.linspace(0, max_start - 1, num=total, dtype=np.int64)
+            starts = torch.linspace(0, max_start - 1, steps=total, dtype=torch.float64).long()
         else:
-            starts = np.random.default_rng(seed).integers(0, max_start, size=total)
+            g = torch.Generator().manual_seed(int(seed))
+            starts = torch.randint(0, max_start, (total,), generator=g)
         out = []
         for i in range(n_batches):
             chunk = starts[i * batch_size:(i + 1) * batch_size]
@@ -160,7 +170,7 @@ def _load_dataset_pair(CFG, data_dir):
         dataset_tokens = int(len(train_ds) + (len(val_ds) if val_ds is not train_ds else 0))
         return train_ds, val_ds, dataset_tokens, train_ds.fingerprint
 
-    dtype = np.uint32
+    dtype = "uint32"
     meta_path = os.path.join(data_dir, "meta.pkl")
     dataset_tokens = None
     if os.path.exists(meta_path):
@@ -168,7 +178,7 @@ def _load_dataset_pair(CFG, data_dir):
             meta = pickle.load(f)
         dataset_tokens = int(meta["n_tokens"]) if "n_tokens" in meta else None
         if meta.get("dtype"):
-            dtype = np.dtype(meta["dtype"])
+            dtype = str(meta["dtype"])
     train_ds = _MemmapArrayDataset(
         os.path.join(data_dir, "train.bin"),
         os.path.join(data_dir, "train_mask.bin"),
@@ -217,7 +227,7 @@ def main():
     sys.path.insert(0, work_dir)
 
     from model import GPT, probe_fused_ce
-    from data_cache import EpochBatchSampler
+    from data_cache import EpochBatchSampler, unpack_tokens
     from evaluation import avg_repetition, eval_loss_deterministic, generate_samples, git_sha
 
     stage = CFG.get("stage", "pretrain")
@@ -240,16 +250,31 @@ def main():
         torch.backends.cudnn.allow_tf32 = True
         torch.backends.cudnn.benchmark = True
         try:
+            torch.set_float32_matmul_precision("high")
+        except Exception:
+            pass
+        try:
             torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = True
         except Exception:
             pass
-        ce_backend = probe_fused_ce(device, torch.float16)
+        # Only use bf16 on native Ampere+ hardware. Newer PyTorch versions report
+        # is_bf16_supported() == True on T4 via fp32 emulation, which is much
+        # slower and blows up memory (caused CUDA OOM in v17).
+        try:
+            cc_major = torch.cuda.get_device_capability(device)[0]
+        except Exception:
+            cc_major = 0
+        amp_dtype = torch.bfloat16 if cc_major >= 8 else torch.float16
+        ce_backend = probe_fused_ce(device, amp_dtype)
         if is_main:
+            print("amp dtype:", amp_dtype, flush=True)
             print(
                 "fused CE backend:",
                 "cut_cross_entropy" if ce_backend else "chunked_fallback",
                 flush=True,
             )
+    else:
+        amp_dtype = torch.float16
 
     block = int(M["max_seq"])
     batch = int(CFG["batch_size"])
@@ -286,13 +311,14 @@ def main():
 
     raw = GPT(**M).to(device)
     if use_cuda:
-        raw.residual_dtype = torch.float16
+        raw.residual_dtype = amp_dtype
     n_params = raw.num_params()
 
     start_step = 1
     best_val = float("inf")
     history = []
     pending_opt_state = None
+    pending_scaler_state = None
 
     if os.path.exists(latest_path):
         ck = torch.load(latest_path, map_location="cpu", weights_only=False)
@@ -306,6 +332,7 @@ def main():
             state = {k.removeprefix("_orig_mod."): v for k, v in ck["model_state"].items()}
             raw.load_state_dict(state)
             pending_opt_state = ck.get("optimizer_state")
+            pending_scaler_state = ck.get("scaler_state")
             start_step = int(ck.get("step", 0)) + 1
             best_val = float(ck.get("best_val", float("inf")))
             history = ck.get("history", []) or []
@@ -344,18 +371,31 @@ def main():
     else:
         ddp = train_model
 
+    optimizer_name = str(CFG.get("optimizer", "muon")).lower()
+    muon_lr = float(CFG.get("muon_lr", 0.02))
+    muon_momentum = float(CFG.get("muon_momentum", 0.95))
     opt = raw.configure_optimizers(
         weight_decay=weight_decay,
         learning_rate=base_lr,
         betas=(0.9, 0.95),
         device_type=device.type,
+        optimizer=optimizer_name,
+        muon_lr=muon_lr,
+        muon_momentum=muon_momentum,
     )
+    if is_main:
+        print("optimizer:", optimizer_name, flush=True)
     if pending_opt_state is not None:
         try:
             opt.load_state_dict(pending_opt_state)
         except Exception:
             pass
-    scaler = torch.amp.GradScaler("cuda", enabled=use_cuda)
+    scaler = torch.amp.GradScaler("cuda", enabled=(use_cuda and amp_dtype == torch.float16))
+    if pending_scaler_state is not None:
+        try:
+            scaler.load_state_dict(pending_scaler_state)
+        except Exception:
+            pass
 
     n_eval = max(1, eval_batches // max(1, world))
     val_batches = val_ds.get_val_batches(
@@ -479,7 +519,11 @@ def main():
                 progress = (step - warmup) / max(1, max_steps - warmup)
                 lr = min_lr + (base_lr - min_lr) * 0.5 * (1.0 + math.cos(math.pi * min(1.0, progress)))
             for g in opt.param_groups:
-                g["lr"] = lr
+                if g.get("muon"):
+                    muon_base = float(g.get("initial_lr", float(CFG.get("muon_lr", 0.02))))
+                    g["lr"] = muon_base * (lr / max(1e-12, base_lr))
+                else:
+                    g["lr"] = lr
 
             ddp.train()
             opt.zero_grad(set_to_none=True)
@@ -497,10 +541,14 @@ def main():
                     d = None
                 x = x.to(device, non_blocking=use_cuda)
                 y = y.to(device, non_blocking=use_cuda)
+                if x.dtype in (torch.int16, torch.int32):
+                    x = unpack_tokens(x)
+                if y.dtype in (torch.int16, torch.int32):
+                    y = unpack_tokens(y)
                 mask = m.to(device, non_blocking=use_cuda) if (need_mask and m is not None) else None
                 ctx = ddp.no_sync() if (world > 1 and micro < grad_accum - 1) else empty_ctx()
                 with ctx:
-                    with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_cuda):
+                    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                         _, loss, _ = ddp(
                             x, y, loss_mask=mask, doc_ids=d, return_logits=False
                         )
@@ -518,11 +566,11 @@ def main():
                 opt.step()
 
             is_eval = (step % eval_interval == 0 or step == max_steps)
+            # .item() synchronizes the stream; measure true end-to-end step time.
+            train_loss = float(accum_loss.item())
             if use_cuda and (step == start_step or step % 25 == 0 or is_eval):
                 torch.cuda.synchronize()
             step_time = time.time() - step_t0
-
-            train_loss = float(accum_loss.item())
             tokens_seen = step * tokens_per_step
             if use_cuda and (step == start_step or step % 50 == 0 or is_eval):
                 last_gpu_mem = float(torch.cuda.max_memory_allocated(local_rank) / 1e9)
@@ -550,12 +598,19 @@ def main():
 
             if is_eval:
                 raw.eval()
-                vl = eval_loss_deterministic(raw, val_batches, device, use_cuda=use_cuda, loss_mode=loss_mode)
+                vl = eval_loss_deterministic(raw, val_batches, device, use_cuda=use_cuda, loss_mode=loss_mode, amp_dtype=amp_dtype)
                 val_loss = _reduce_mean(vl, device, world)
                 metric["val_loss"] = val_loss
+                main_val_dir = os.path.abspath(CFG.get("val_cache_dir", ""))
+                dom_dirs = CFG.get("val_cache_dirs") or {}
                 for dom_name, dom_batches in domain_val_batches.items():
+                    ddir = dom_dirs.get(dom_name)
+                    if ddir and os.path.abspath(ddir) == main_val_dir:
+                        # Same cache/loss mode as the main validation set: reuse.
+                        metric[f"val_loss_{dom_name}"] = val_loss
+                        continue
                     dom_mode = "assistant_only" if (dom_name == "chat" and stage == "sft") else "all_tokens"
-                    dvl = eval_loss_deterministic(raw, dom_batches, device, use_cuda=use_cuda, loss_mode=dom_mode)
+                    dvl = eval_loss_deterministic(raw, dom_batches, device, use_cuda=use_cuda, loss_mode=dom_mode, amp_dtype=amp_dtype)
                     metric[f"val_loss_{dom_name}"] = _reduce_mean(dvl, device, world)
 
                 if is_main:
@@ -567,15 +622,19 @@ def main():
                             raw,
                             eval_tok,
                             device=device,
-                            max_new_tokens=int(CFG.get("eval_max_new_tokens", 48)),
+                            max_new_tokens=int(CFG.get("eval_max_new_tokens", 128)),
                             temperature=float(CFG.get("eval_temperature", 0.8)),
                             top_k=int(CFG.get("eval_top_k", 50)),
                             top_p=float(CFG.get("eval_top_p", 0.95)),
                             min_p=float(CFG.get("eval_min_p", 0.05)),
                             repetition_penalty=float(CFG.get("eval_repetition_penalty", 1.1)),
                             limit=int(eval_samples_limit) if eval_samples_limit else None,
+                            seed=seed + step,
                         )
                         metric["avg_repetition"] = round(avg_repetition(latest_samples), 4)
+                        metric["samples_fresh"] = True
+                    else:
+                        metric["samples_fresh"] = False
 
                     print(
                         f"[{stage}] step {step}/{max_steps} | train {train_loss:.4f} | val {val_loss:.4f} | "
@@ -591,7 +650,8 @@ def main():
             if is_main:
                 live = dict(metric)
                 live["best_val"] = float(best_val) if best_val != float("inf") else None
-                if latest_samples is not None and metric["val_loss"] is not None:
+                # Attach only freshly generated samples to avoid stale-sample confusion.
+                if metric.get("samples_fresh") and latest_samples is not None and metric["val_loss"] is not None:
                     live["samples"] = latest_samples
                 print("LIVE_METRIC " + json.dumps(live, separators=(",", ":")), flush=True)
                 history.append(metric)
@@ -608,6 +668,7 @@ def main():
                     ckpt = base_ckpt(step)
                     ckpt["history"] = history
                     ckpt["optimizer_state"] = opt.state_dict()
+                    ckpt["scaler_state"] = scaler.state_dict()
                     atomic_torch_save(ckpt, latest_path)
 
         if is_main:

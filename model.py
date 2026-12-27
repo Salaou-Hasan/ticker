@@ -13,7 +13,9 @@ except Exception:
     _cce_linear_cross_entropy = None
 
 _CCE_ENABLED = False
-CE_CHUNK_SIZE = 2048
+# Larger chunks = fewer Python/launch round-trips and better GEMM utilization.
+# 4096 * 50304 logits is ~0.4GB fp16 / ~0.8GB fp32 probs on T4 16GB (safe).
+CE_CHUNK_SIZE = 4096
 
 
 def _autocast_float_dtype():
@@ -47,7 +49,7 @@ def rms_norm(x, weight, eps=1e-6):
 class _ChunkedLinearCrossEntropy(torch.autograd.Function):
     """Exact linear+CE with chunked logits and recomputation in backward.
 
-    Avoids materializing the full [tokens, vocab] fp16 logits and fp32 CE
+    Avoids materializing the full [tokens, vocab] logits and fp32 CE
     intermediates at once. Used only when cut_cross_entropy is unavailable.
     """
 
@@ -55,7 +57,7 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
     def forward(ctx, x, weight, targets, chunk_size, compute_dtype):
         N = x.shape[0]
         w = weight.to(compute_dtype) if weight.dtype != compute_dtype else weight
-        total_loss = x.new_zeros((), dtype=torch.float32)
+        total_loss = torch.zeros((), device=x.device, dtype=torch.float32)
         total = max(1, N)
         for start in range(0, N, chunk_size):
             e = x[start:start + chunk_size]
@@ -63,7 +65,9 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
                 e = e.to(compute_dtype)
             t = targets[start:start + chunk_size]
             logits = F.linear(e, w)
-            total_loss = total_loss + F.cross_entropy(logits.float(), t, reduction="sum")
+            log_probs = F.log_softmax(logits, dim=-1, dtype=torch.float32)
+            total_loss.add_(F.nll_loss(log_probs, t, reduction="sum"))
+            del logits, log_probs
         loss = total_loss / total
         ctx.save_for_backward(x, weight, targets)
         ctx.chunk_size = int(chunk_size)
@@ -82,19 +86,25 @@ class _ChunkedLinearCrossEntropy(torch.autograd.Function):
         grad_x = torch.empty_like(x)
         grad_w = torch.zeros((V, D), device=weight.device, dtype=torch.float32)
         scale = grad_out.float() / ctx.total
+        row_idx = torch.arange(chunk_size, device=weight.device)
         for start in range(0, N, chunk_size):
             end = min(start + chunk_size, N)
+            m = end - start
             t = targets[start:end]
             e = x[start:end]
             if e.dtype != dtype:
                 e = e.to(dtype)
             logits = F.linear(e, w)
-            probs = torch.softmax(logits.float(), dim=-1)
-            probs[torch.arange(t.numel(), device=probs.device), t] -= 1.0
+            probs = F.softmax(logits, dim=-1, dtype=torch.float32)
+            probs[row_idx[:m], t] -= 1.0
             probs.mul_(scale)
             g = probs.to(dtype)
-            grad_x[start:end] = torch.matmul(g, w).to(x.dtype)
+            del probs, logits
+            gx = torch.matmul(g, w)
+            grad_x[start:end] = gx.to(x.dtype) if gx.dtype != x.dtype else gx
+            del gx
             grad_w.add_(torch.matmul(g.transpose(0, 1), e).float())
+            del g
         return grad_x, grad_w.to(weight.dtype), None, None, None
 
 
@@ -364,28 +374,66 @@ class GPT(nn.Module):
     def num_params(self) -> int:
         return sum(p.numel() for p in self.parameters())
 
-    def configure_optimizers(self, weight_decay, learning_rate, betas=(0.9, 0.95), device_type="cpu"):
-        """Split params so 1D norm weights and biases receive zero weight decay."""
+    def configure_optimizers(self, weight_decay, learning_rate, betas=(0.9, 0.95), device_type="cpu", optimizer="adamw", muon_lr=0.02, muon_momentum=0.95):
+        """Split params for AdamW or hybrid Muon+AdamW.
+
+        Hybrid Muon: Muon for 2D hidden matrix weights (attn/MLP), AdamW for
+        embeddings, lm_head, biases, and norms.
+        """
         seen = set()
         decay_params = []
         nodecay_params = []
-        for p in self.parameters():
+        muon_params = []
+        adamw_decay = []
+        adamw_nodecay = []
+        for name, p in self.named_parameters():
             if not p.requires_grad or id(p) in seen:
                 continue
             seen.add(id(p))
-            if p.dim() >= 2:
-                decay_params.append(p)
+            is_2d = p.dim() >= 2
+            is_embed_or_head = ("tok_emb" in name or "lm_head" in name)
+            if optimizer == "muon" and is_2d and not is_embed_or_head:
+                muon_params.append(p)
+            elif is_2d:
+                adamw_decay.append(p)
             else:
-                nodecay_params.append(p)
-        groups = [
-            {"params": decay_params, "weight_decay": weight_decay},
-            {"params": nodecay_params, "weight_decay": 0.0},
-        ]
+                adamw_nodecay.append(p)
+
         use_fused = device_type == "cuda"
+        if optimizer == "muon":
+            from muon import Muon
+            muon = Muon(muon_params, lr=muon_lr, momentum=muon_momentum, nesterov=True, weight_decay=weight_decay)
+            for g in muon.param_groups:
+                g["muon"] = True
+                g["initial_lr"] = muon_lr
+            groups = []
+            if adamw_decay:
+                groups.append({"params": adamw_decay, "weight_decay": weight_decay, "muon": False, "initial_lr": learning_rate})
+            if adamw_nodecay:
+                groups.append({"params": adamw_nodecay, "weight_decay": 0.0, "muon": False, "initial_lr": learning_rate})
+            try:
+                adamw = torch.optim.AdamW(groups, lr=learning_rate, betas=betas, fused=use_fused)
+            except Exception:
+                adamw = torch.optim.AdamW(groups, lr=learning_rate, betas=betas)
+            return HybridOptimizer(muon=muon, adamw=adamw)
+
+        groups = [
+            {"params": [p for p in self.parameters() if p.requires_grad and p.dim() >= 2], "weight_decay": weight_decay},
+            {"params": [p for p in self.parameters() if p.requires_grad and p.dim() < 2], "weight_decay": 0.0},
+        ]
+        # dedupe (tied weights appear twice in parameters())
+        seen2 = set()
+        for g in groups:
+            uniq = []
+            for p in g["params"]:
+                if id(p) not in seen2:
+                    seen2.add(id(p)); uniq.append(p)
+            g["params"] = uniq
         try:
             return torch.optim.AdamW(groups, lr=learning_rate, betas=betas, fused=use_fused)
         except Exception:
             return torch.optim.AdamW(groups, lr=learning_rate, betas=betas)
+
 
     def forward(self, idx, targets=None, kv_caches=None, loss_mask=None, doc_ids=None, return_logits=True):
         B, T = idx.shape
@@ -490,6 +538,7 @@ class GPT(nn.Module):
         repetition_penalty=1.0,
         stop_token_ids=None,
         eos_token_id=None,
+        vocab_mask_max=None,
     ):
         """Yield generated token tensors (B, 1) one step at a time using KV cache."""
         if stop_token_ids is None:
@@ -511,6 +560,9 @@ class GPT(nn.Module):
         logits, _, caches = self(idx, kv_caches=None)
         last_logits = logits[:, -1, :]
         for step_i in range(steps):
+            if vocab_mask_max is not None and last_logits.size(-1) > vocab_mask_max:
+                last_logits = last_logits.clone()
+                last_logits[..., vocab_mask_max:] = float("-inf")
             next_tok = self._sample_next_token(
                 last_logits,
                 seen_tokens=seen,
@@ -541,6 +593,7 @@ class GPT(nn.Module):
         repetition_penalty=1.0,
         stop_token_ids=None,
         eos_token_id=None,
+        vocab_mask_max=None,
     ):
         if idx.size(1) > self.max_seq:
             idx = idx[:, -self.max_seq:]
@@ -555,8 +608,51 @@ class GPT(nn.Module):
                 repetition_penalty=repetition_penalty,
                 stop_token_ids=stop_token_ids,
                 eos_token_id=eos_token_id,
+                vocab_mask_max=vocab_mask_max,
             )
         )
         if not out_tokens:
             return idx
         return torch.cat([idx] + out_tokens, dim=1)
+
+
+class HybridOptimizer(torch.optim.Optimizer):
+    """Small wrapper so trainer/scaler can treat Muon+AdamW as one optimizer."""
+
+    def __init__(self, muon, adamw):
+        self.muon = muon
+        self.adamw = adamw
+        self.defaults = {}
+        self.param_groups = list(getattr(adamw, "param_groups", [])) + list(getattr(muon, "param_groups", []))
+        self.state = {}
+        self._is_hybrid_muon = True
+
+    def zero_grad(self, set_to_none=True):
+        self.adamw.zero_grad(set_to_none=set_to_none)
+        self.muon.zero_grad(set_to_none=set_to_none)
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        loss = None
+        if closure is not None:
+            with torch.enable_grad():
+                loss = closure()
+        self.adamw.step()
+        self.muon.step()
+        return loss
+
+    def state_dict(self):
+        return {"adamw": self.adamw.state_dict(), "muon": self.muon.state_dict()}
+
+    def load_state_dict(self, state):
+        if isinstance(state, dict) and "adamw" in state and "muon" in state:
+            self.adamw.load_state_dict(state["adamw"])
+            self.muon.load_state_dict(state["muon"])
+        else:
+            # Backward compat: old AdamW-only state dict.
+            try:
+                self.adamw.load_state_dict(state)
+            except Exception:
+                pass
+
+
