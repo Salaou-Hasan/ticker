@@ -45,6 +45,7 @@ function buildData(
   for (let i = 0; i < n; i += step) keep.add(i);
   keep.add(n - 1);
   series.forEach((s, si) => {
+    if (!s.points) return;
     const arr = smoothed[si];
     for (let i = 0; i < n; i++) {
       if (arr[i] != null) keep.add(i);
@@ -105,20 +106,7 @@ export default function UPlotChart({
       legend: { show: false },
       cursor: {
         drag: { x: false, y: false },
-        x: true,
-        y: false,
-        points: { show: true, size: 6 },
-        move: (self: uPlot, mouseLeft: number, mouseTop: number) => {
-          // Snap the cursor to the nearest recorded data point so the
-          // crosshair lands exactly on a data point, not the mouse.
-          const plotted = self.data[0] || [];
-          const idx = self.posToIdx(mouseLeft);
-          if (idx == null || idx < 0 || idx >= plotted.length) {
-            return [mouseLeft, mouseTop];
-          }
-          const x = self.valToPos(plotted[idx], "x");
-          return [x, mouseTop];
-        },
+        points: { show: false },
       },
       scales: {
         x: { time: false },
@@ -155,7 +143,7 @@ export default function UPlotChart({
           stroke: s.color,
           width: 1.5,
           points: {
-            show: true,
+            show: Boolean(s.points),
             size: 5,
             width: 0,
             fill: s.color,
@@ -173,6 +161,22 @@ export default function UPlotChart({
             if (idx == null || idx < 0) {
               tooltip.style.display = "none";
               return;
+            }
+            // Snap the hovered index to the nearest plotted step so the
+            // tooltip always shows the exact step, even when the plotted
+            // data has been subsampled (n > maxPts).
+            if (typeof u.cursor.x === "number") {
+              const plotted = u.data[0] || [];
+              let best = -1;
+              let bestD = Infinity;
+              for (let i = 0; i < plotted.length; i++) {
+                const d = Math.abs(plotted[i] - u.cursor.x);
+                if (d < bestD) {
+                  bestD = d;
+                  best = i;
+                }
+              }
+              if (best >= 0) idx = best;
             }
             if (u.data[0][idx] == null) {
               tooltip.style.display = "none";
