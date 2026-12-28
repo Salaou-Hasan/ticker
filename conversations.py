@@ -42,20 +42,12 @@ def encode_conversations_batch(conversations, tokenizer, loss_mode="assistant_on
     asst_id = sp[ASSISTANT_TOKEN]
     end_turn_id = sp[END_TURN]
     end_conv_id = sp[END_CONVERSATION]
-    sep_ids = tokenizer.encode_ordinary("\n\n") if hasattr(tokenizer, "encode_ordinary") else tokenizer.encode("\n\n")
-
-    def _ordinary_batch(texts):
-        if hasattr(tokenizer, "encode_ordinary_batch"):
-            return tokenizer.encode_ordinary_batch(texts)
-        if hasattr(tokenizer, "encode_ordinary"):
-            return [tokenizer.encode_ordinary(t) for t in texts]
-        return [tokenizer.encode(t, allowed_special=None) for t in texts]
+    sep_ids = tokenizer.encode_ordinary("\n\n")
 
     buf = []
 
     def _flush(buf):
         texts = []
-        metas = []  # per conv list of roles in flattened order count
         conv_roles = []
         for msgs in buf:
             roles_for_conv = []
@@ -63,7 +55,7 @@ def encode_conversations_batch(conversations, tokenizer, loss_mode="assistant_on
                 texts.append("\n" + content)
                 roles_for_conv.append(role)
             conv_roles.append(roles_for_conv)
-        encoded = _ordinary_batch(texts)
+        encoded = tokenizer.encode_ordinary_batch(texts)
         out = []
         pos = 0
         for msgs, roles in zip(buf, conv_roles):
@@ -170,18 +162,6 @@ def encode_conversation(messages, tokenizer, loss_mode="all_tokens"):
     # Shift: mask[0] unused for first token; keep aligned with token positions
     # for convenience. Callers must shift when building y.
     return {"input_ids": token_ids, "loss_mask": mask, "roles": roles}
-
-
-def make_lm_batch(tokens, masks, block_size):
-    """Create (x, y, mask_y) arrays for language-model training."""
-    if len(tokens) < block_size + 1:
-        return None
-    x = tokens[:-1]
-    y = tokens[1:]
-    # mask_y[i] corresponds to y[i] = tokens[i+1]
-    mask_y = masks[1:]
-    # trim/pad to block_size windows handled by caller; here return full
-    return x, y, mask_y
 
 
 def validate_conversation(messages):

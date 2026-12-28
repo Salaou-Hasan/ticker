@@ -65,7 +65,7 @@ export default function HistoryDashboard() {
     };
   }, [reloadKey]);
 
-  const runs = archive?.runs ?? [];
+  const runs = useMemo(() => archive?.runs ?? [], [archive]);
   const run = useMemo(() => {
     if (!runs.length) return null;
     return runs.find((r) => r.id === selectedId) ?? runs[runs.length - 1];
@@ -96,9 +96,10 @@ export default function HistoryDashboard() {
       : null;
   const tokensPct = tokensPctNum != null ? tokensPctNum.toFixed(1) + "%" : null;
 
+  const gpuMemAll = latest?.gpu_mem_gb_all;
   const gpuAll =
-    Array.isArray(latest?.gpu_mem_gb_all) && latest!.gpu_mem_gb_all!.length
-      ? latest!.gpu_mem_gb_all!.map((v) => Number(v))
+    Array.isArray(gpuMemAll) && gpuMemAll.length
+      ? gpuMemAll.map((v) => Number(v))
       : null;
   const gpuMemValue =
     gpuAll && gpuAll.length > 1

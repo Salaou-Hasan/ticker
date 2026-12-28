@@ -1,5 +1,4 @@
 import math
-import torch
 
 from conversations import USER_TOKEN, ASSISTANT_TOKEN, END_TURN
 from evaluation import build_prompt, perplexity, repetition_ratio, generate_samples

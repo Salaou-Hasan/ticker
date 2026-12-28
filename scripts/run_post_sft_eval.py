@@ -15,17 +15,16 @@ import math
 import os
 import re
 import statistics
-import sys
 import time
 import zlib
-from collections import Counter, defaultdict
+from collections import Counter
 
 import torch
 
 from conversations import ASSISTANT_TOKEN, END_CONVERSATION, END_TURN, USER_TOKEN, encode_conversation, format_conversation
 from evaluation import build_prompt, repetition_ratio
 from model import GPT
-from tokenizer import ConversationalTokenizer, StreamingDecoder
+from tokenizer import ConversationalTokenizer
 
 END_TURN_ID = 50259
 END_CONV_ID = 50260
@@ -196,7 +195,7 @@ def repetition_stats(text):
     }
 
 
-def check_constraint(c, text, words_list, lines, sentence_list, tok):
+def check_constraint(c, text, words_list, lines, sentence_list):
     t = c["type"]
     tl = text.strip().lower()
     if t == "regex":
@@ -272,7 +271,7 @@ def score_response(prompt, text, gen_info):
     c_details = []
     for c in constraints:
         try:
-            ok = bool(check_constraint(c, text, ws, lines, sents, None))
+            ok = bool(check_constraint(c, text, ws, lines, sents))
         except Exception:
             ok = False
         c_details.append({"type": c["type"], "passed": ok})
@@ -794,7 +793,7 @@ def main():
         path = CKPT_PATHS[model_name]
         for cfg_name in config_names:
             cfg = CONFIGS[cfg_name]
-            model, ck, dev = load_model(path, cfg["mode"])
+            model, _, dev = load_model(path, cfg["mode"])
             if not args.skip_diagnostics and cfg_name == "sampled_128":
                 results["diagnostics"].setdefault("token_mass", {})[model_name] = probe_token_mass(
                     model, tok, eval_data, dev, mode=cfg["mode"]
@@ -804,11 +803,7 @@ def main():
                 text, raw_text, info, prompt_text = generate_one(
                     model, tok, p["messages"], cfg, p["id"], dev, model.max_seq
                 )
-                # Save results without token arrays.
-                tok_ctx = dict(p)
-                tok_ctx["_prompt_text"] = prompt_text
-                tok_ctx["_tok"] = tok
-                scores = score_response(tok_ctx, text, info)
+                scores = score_response(p, text, info)
                 # Old decode path comparison uses full prompt+gen IDs.
                 full_text = decode_safe(tok, info["_full_ids"])
                 marker = f"{ASSISTANT_TOKEN}\n"
@@ -836,10 +831,6 @@ def main():
                 row.pop("_ids", None)
                 row.pop("_full_ids", None)
                 rows.append(row)
-            # Drop internal token arrays from rows.
-            for r in rows:
-                r.pop("_ids", None)
-                r.pop("_full_ids", None)
             overall = aggregate(rows)
             by_cat = {}
             for cat in sorted({p["category"] for p in prompts}):
@@ -862,7 +853,7 @@ def main():
     # Optional trainer-eval numerical consistency check on SFT.
     if not args.skip_diagnostics and "sft" in model_names and args.limit is None and "sampled_128" in config_names:
         cfg = TRAINER_EVAL_CONFIG
-        model, ck, dev = load_model(CKPT_PATHS["sft"], cfg["mode"])
+        model, _, dev = load_model(CKPT_PATHS["sft"], cfg["mode"])
         # Compare against fp16 production path on first 20 prompts at identical seeds.
         prod_cfg = CONFIGS["sampled_128"]
         mismatches = 0

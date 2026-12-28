@@ -129,9 +129,7 @@ def _is_local_request(handler):
         or host.startswith("127.0.0.1")
         or host.startswith("[::1]")
     )
-    client = ""
-    if getattr(handler, "client_address", None):
-        client = str(handler.client_address[0]).lower()
+    client = str(handler.client_address[0]).lower()
     client_ok = (
         client == "127.0.0.1"
         or client == "::1"

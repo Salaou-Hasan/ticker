@@ -267,11 +267,6 @@ def main():
                 "gpu": use["meta"].get("gpu"),
                 "gpu_count": use["meta"].get("gpu_count"),
             }
-            # But if we fell back to last completed stage because next stage crashed,
-            # still mark overall as error in a clear way? user wanted end-of-session metrics.
-            # Keep "done" for the completed stage metrics as requested.
-            if incomplete and state.get("last_completed") and ks == "ERROR":
-                payload["status"] = "done"
             write_payload(payload)
             print(f"live_sync: kernel status {ks}; marked {payload['status']} (stage={payload['stage']} step={payload['step']})", flush=True)
             return

@@ -18,6 +18,11 @@ function errText(e: unknown, fallback: string): string {
   return fallback;
 }
 
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+};
+
 export default function Dashboard() {
   const [data, setData] = useState<MetricsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +30,7 @@ export default function Dashboard() {
   const [logScale, setLogScale] = useState(false);
   const [tab, setTab] = useState("overview");
   const [utc, setUtc] = useState("");
-  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
 
@@ -125,7 +130,9 @@ export default function Dashboard() {
   useEffect(() => {
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia("(max-width: 700px)").matches;
     setIsMobile(mobile);
-    const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone === true;
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
     setIsStandalone(standalone);
 
     if ("serviceWorker" in navigator) {
@@ -134,7 +141,7 @@ export default function Dashboard() {
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
-      setInstallPrompt(e as any);
+      setInstallPrompt(e as InstallPromptEvent);
     };
     const onInstalled = () => {
       setInstallPrompt(null);
@@ -195,9 +202,11 @@ export default function Dashboard() {
   const etaLabel =
     etaSeconds != null ? `≈ ${formatDuration(etaSeconds)}` : null;
 
-  const gpuAll = Array.isArray(latest?.gpu_mem_gb_all) && latest!.gpu_mem_gb_all!.length
-    ? latest!.gpu_mem_gb_all!.map((v) => Number(v))
-    : null;
+  const gpuMemAll = latest?.gpu_mem_gb_all;
+  const gpuAll =
+    Array.isArray(gpuMemAll) && gpuMemAll.length
+      ? gpuMemAll.map((v) => Number(v))
+      : null;
   const gpuMemValue = gpuAll && gpuAll.length > 1
     ? gpuAll.map((v) => v.toFixed(2)).join(" / ")
     : nf(latest?.gpu_mem_gb, 2);

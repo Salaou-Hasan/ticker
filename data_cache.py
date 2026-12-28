@@ -47,11 +47,6 @@ def unpack_tokens(tokens):
     """Convert raw signed storage tokens (int16/int32) to int64 token ids."""
     if tokens.dtype == torch.int16:
         return (tokens.to(torch.int32) & 0xFFFF).long()
-    if tokens.dtype == torch.int32:
-        # uint32 bit patterns are non-negative for our vocabulary.
-        return tokens.long()
-    if tokens.dtype == torch.uint8:
-        return tokens.long()
     return tokens.long()
 
 
@@ -241,12 +236,7 @@ class CachedTokenDataset:
         max_start = self.total_tokens - block_size - 1
         if max_start <= 0:
             raise ValueError("dataset smaller than block size")
-        if rng is None:
-            starts = torch.randint(0, max_start, (batch_size,))
-        elif isinstance(rng, torch.Generator):
-            starts = torch.randint(0, max_start, (batch_size,), generator=rng)
-        else:
-            starts = torch.randint(0, max_start, (batch_size,), generator=rng)
+        starts = torch.randint(0, max_start, (batch_size,), generator=rng if isinstance(rng, torch.Generator) else None)
         return self._pack_starts(starts, block_size, doc_boundary_id=doc_boundary_id, need_mask=need_mask)
 
     def get_val_batches(self, batch_size, block_size, n_batches, seed=1337, doc_boundary_id=None, need_mask=True):
@@ -373,7 +363,7 @@ class ShardedCacheWriter:
         n = int(tokens.numel())
         if n == 0:
             return
-        self.token_chunks.append(tokens.clone() if torch.is_tensor(tokens) else tokens)
+        self.token_chunks.append(tokens.clone())
         if self.write_masks:
             if masks is None:
                 self.mask_chunks.append(torch.ones(n, dtype=torch.uint8))

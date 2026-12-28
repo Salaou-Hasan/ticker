@@ -1,4 +1,4 @@
-﻿"""Fast Muon optimizer (Momentum Orthogonalized by Newton-Schulz).
+"""Fast Muon optimizer (Momentum Orthogonalized by Newton-Schulz).
 
 Hybrid usage: Muon on 2D hidden weight matrices, AdamW on embeddings/head/
 norms/biases.
@@ -19,32 +19,8 @@ import torch
 def _ns_compute_dtype(device):
     if device.type != "cuda":
         return torch.float32
-    try:
-        major = torch.cuda.get_device_capability(device)[0]
-    except Exception:
-        major = 0
+    major = torch.cuda.get_device_capability(device)[0]
     return torch.bfloat16 if major >= 8 else torch.float16
-
-
-def _zeropower_via_newtonschulz5(G, steps=5, eps=1e-7, compute_dtype=None):
-    """Single-matrix reference Newton-Schulz orthogonalization."""
-    assert G.ndim == 2
-    a, b, c = (3.4445, -4.7750, 2.0315)
-    if compute_dtype is None:
-        compute_dtype = _ns_compute_dtype(G.device)
-    X = G.to(torch.float32)
-    X = X / (X.norm() + eps)
-    X = X.to(compute_dtype)
-    transposed = X.size(0) > X.size(1)
-    if transposed:
-        X = X.T
-    for _ in range(steps):
-        A = X @ X.T
-        B = b * A + c * (A @ A)
-        X = a * X + B @ X
-    if transposed:
-        X = X.T
-    return X.to(G.dtype)
 
 
 def _batched_newtonschulz5(g2s, transposed_flags, steps=5, eps=1e-7, compute_dtype=torch.float16):

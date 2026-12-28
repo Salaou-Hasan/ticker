@@ -26,7 +26,6 @@ class ConversationalTokenizer:
         self.base_name = base_encoding
         self.base = tiktoken.get_encoding(base_encoding)
         self.special_tokens = dict(SPECIAL_TOKENS)
-        self.special_token_set = set(self.special_tokens)
         self._encoding = Encoding(
             name=f"ticker_conv_{TOKENIZER_VERSION}",
             pat_str=self.base._pat_str,
@@ -50,10 +49,7 @@ class ConversationalTokenizer:
         texts = list(texts)
         if not texts:
             return []
-        try:
-            return [list(ids) for ids in self.base.encode_ordinary_batch(texts, num_threads=num_threads)]
-        except Exception:
-            return [list(self.base.encode_ordinary(t)) for t in texts]
+        return [list(ids) for ids in self.base.encode_ordinary_batch(texts, num_threads=num_threads)]
 
     def decode(self, ids):
         return self._encoding.decode(list(ids))

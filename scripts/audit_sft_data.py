@@ -10,8 +10,6 @@ import json
 import os
 import random
 import re
-import statistics
-import sys
 from collections import Counter, defaultdict
 
 os.environ.pop("HF_TOKEN", None)
@@ -20,7 +18,7 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 from datasets import load_dataset
 
-from conversations import ASSISTANT_TOKEN, END_CONVERSATION, END_TURN, USER_TOKEN
+from conversations import ASSISTANT_TOKEN, END_TURN, USER_TOKEN
 from tokenizer import ConversationalTokenizer
 
 SEED = 1337
@@ -113,13 +111,9 @@ def main():
         special_literal = False
         for (ci, mi, role, content), ln in zip(flat_meta, lengths):
             if SPECIAL_RE.search(content):
-                # Exact fallback for pathological content containing template markers.
                 special_literal = True
-                content_len = len(tok.encode(f"\n{content}{END_TURN if role == 'assistant' else END_TURN}")) - 1
-                # Safer: encode whole segment exactly as conversations.py does.
                 role_tok = USER_TOKEN if role == "user" else ASSISTANT_TOKEN
-                exact = len(tok.encode(f"{role_tok}\n{content}{END_TURN}"))
-                seg_len[(ci, mi)] = exact  # includes marker + end_turn
+                seg_len[(ci, mi)] = len(tok.encode(f"{role_tok}\n{content}{END_TURN}"))
                 continue
             seg_len[(ci, mi)] = 1 + ln + 1  # role marker + "\n"+content + END_TURN
         st = src_stats.setdefault(source, {
@@ -246,8 +240,6 @@ def main():
                 "ph": prompt_hashes,
                 "gt": total > 1024,
             })
-        # Fix nonlocal counter fields in st (Counter aliases survive)
-        # no-op
 
     print("loading OASST1...", flush=True)
     ds = load_dataset("OpenAssistant/oasst1", split="train")

@@ -81,7 +81,7 @@ def test_committed_history_snapshot_has_completed_runs():
     assert len(p1024["history"]) == 1000
     assert [h["step"] for h in p1024["history"]] == list(range(1, 1001))
     assert p1024["best_val"] is not None
-    assert len(sft["history"]) == 1000
-    assert [h["step"] for h in sft["history"]] == list(range(1, 1001))
+    assert len(sft["history"]) == 1200
+    assert [h["step"] for h in sft["history"]] == list(range(1, 1201))
     assert sft["best_val"] is not None
     assert len(sft["samples"] or []) == 4

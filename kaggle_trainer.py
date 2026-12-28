@@ -249,21 +249,12 @@ def main():
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
         torch.backends.cudnn.benchmark = True
-        try:
-            torch.set_float32_matmul_precision("high")
-        except Exception:
-            pass
-        try:
-            torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = True
-        except Exception:
-            pass
+        torch.set_float32_matmul_precision("high")
+        torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = True
         # Only use bf16 on native Ampere+ hardware. Newer PyTorch versions report
         # is_bf16_supported() == True on T4 via fp32 emulation, which is much
         # slower and blows up memory (caused CUDA OOM in v17).
-        try:
-            cc_major = torch.cuda.get_device_capability(device)[0]
-        except Exception:
-            cc_major = 0
+        cc_major = torch.cuda.get_device_capability(device)[0]
         amp_dtype = torch.bfloat16 if cc_major >= 8 else torch.float16
         ce_backend = probe_fused_ce(device, amp_dtype)
         if is_main:

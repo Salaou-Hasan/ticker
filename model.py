@@ -5,8 +5,6 @@ import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
 
-_HAS_F_RMS_NORM = hasattr(F, "rms_norm")
-
 try:
     from cut_cross_entropy import linear_cross_entropy as _cce_linear_cross_entropy
 except Exception:
@@ -19,31 +17,17 @@ CE_CHUNK_SIZE = 4096
 
 
 def _autocast_float_dtype():
-    try:
-        enabled = torch.is_autocast_enabled("cuda")
-    except TypeError:
-        enabled = torch.is_autocast_enabled()
-    if not enabled:
+    if not torch.is_autocast_enabled("cuda"):
         return None
-    try:
-        dtype = torch.get_autocast_dtype("cuda")
-    except Exception:
-        try:
-            dtype = torch.get_autocast_gpu_dtype()
-        except Exception:
-            dtype = torch.float16
+    dtype = torch.get_autocast_dtype("cuda")
     return dtype if dtype in (torch.float16, torch.bfloat16) else None
 
 
 def rms_norm(x, weight, eps=1e-6):
     # F.rms_norm accumulates internally in fp32 for half inputs on CUDA, so we
     # avoid full-size fp32 copies while staying numerically stable on T4.
-    if _HAS_F_RMS_NORM:
-        w = weight if weight.dtype == x.dtype else weight.to(x.dtype)
-        return F.rms_norm(x, (x.shape[-1],), w, eps)
-    x_fp32 = x.float()
-    normed = x_fp32 * torch.rsqrt(x_fp32.pow(2).mean(-1, keepdim=True) + eps)
-    return normed.to(x.dtype) * weight.to(x.dtype)
+    w = weight if weight.dtype == x.dtype else weight.to(x.dtype)
+    return F.rms_norm(x, (x.shape[-1],), w, eps)
 
 
 class _ChunkedLinearCrossEntropy(torch.autograd.Function):
@@ -140,10 +124,7 @@ def _linear_cross_entropy_impl(hidden, weight, targets, loss_mask=None):
 
 # Keep the CE implementation opaque to torch.compile so Triton kernels/custom
 # autograd do not cause tracing failures; the transformer body stays compiled.
-try:
-    linear_cross_entropy_loss = torch.compiler.disable(_linear_cross_entropy_impl)
-except Exception:
-    linear_cross_entropy_loss = _linear_cross_entropy_impl
+linear_cross_entropy_loss = torch.compiler.disable(_linear_cross_entropy_impl)
 
 
 def probe_fused_ce(device, dtype=torch.float16):
@@ -381,8 +362,6 @@ class GPT(nn.Module):
         embeddings, lm_head, biases, and norms.
         """
         seen = set()
-        decay_params = []
-        nodecay_params = []
         muon_params = []
         adamw_decay = []
         adamw_nodecay = []
@@ -418,17 +397,9 @@ class GPT(nn.Module):
             return HybridOptimizer(muon=muon, adamw=adamw)
 
         groups = [
-            {"params": [p for p in self.parameters() if p.requires_grad and p.dim() >= 2], "weight_decay": weight_decay},
-            {"params": [p for p in self.parameters() if p.requires_grad and p.dim() < 2], "weight_decay": 0.0},
+            {"params": adamw_decay, "weight_decay": weight_decay},
+            {"params": adamw_nodecay, "weight_decay": 0.0},
         ]
-        # dedupe (tied weights appear twice in parameters())
-        seen2 = set()
-        for g in groups:
-            uniq = []
-            for p in g["params"]:
-                if id(p) not in seen2:
-                    seen2.add(id(p)); uniq.append(p)
-            g["params"] = uniq
         try:
             return torch.optim.AdamW(groups, lr=learning_rate, betas=betas, fused=use_fused)
         except Exception:
@@ -623,7 +594,7 @@ class HybridOptimizer(torch.optim.Optimizer):
         self.muon = muon
         self.adamw = adamw
         self.defaults = {}
-        self.param_groups = list(getattr(adamw, "param_groups", [])) + list(getattr(muon, "param_groups", []))
+        self.param_groups = list(adamw.param_groups) + list(muon.param_groups)
         self.state = {}
         self._is_hybrid_muon = True
 
