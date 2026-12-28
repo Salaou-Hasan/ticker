@@ -7,10 +7,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-import torch
-
 sys.path.insert(0, os.path.dirname(__file__))
-from model import GPT
 
 METRICS_FILE = os.environ.get("METRICS_FILE", "metrics.json")
 
@@ -48,6 +45,11 @@ def load_model():
             return
         if not os.path.exists(CKPT):
             return
+        # Imported lazily so a metrics-only host can serve /metrics without
+        # installing torch or loading the model weights.
+        import torch
+        from model import GPT
+
         ckpt = torch.load(CKPT, map_location="cpu", weights_only=False)
         cfg = ckpt["config"]
         state = {k.removeprefix("_orig_mod."): v for k, v in ckpt["model_state"].items()}
@@ -233,6 +235,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
 
             try:
+                import torch
                 from tokenizer import StreamingDecoder
 
                 toks = _tok.encode(prompt_text)

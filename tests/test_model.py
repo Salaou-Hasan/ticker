@@ -1,4 +1,5 @@
 import torch
+import torch.nn.functional as F
 
 from model import GPT
 
@@ -162,4 +163,109 @@ def test_generate_stream_and_sampling_options():
     streamed = list(m.generate_stream(idx, max_new_tokens=4, top_k=5, min_p=0.1, repetition_penalty=1.2))
     assert len(streamed) == 4
     assert all(t.shape == (1, 1) for t in streamed)
+
+
+def test_chunked_ce_multichunk_matches_reference():
+    from model import _ChunkedLinearCrossEntropy
+
+    torch.manual_seed(13)
+    e = torch.randn(10, 8, requires_grad=True)
+    w = torch.randn(32, 8, requires_grad=True)
+    t = torch.randint(0, 32, (10,))
+    loss = _ChunkedLinearCrossEntropy.apply(e, w, t, 3, torch.float32)
+    loss.backward()
+    e_ref = e.detach().clone().requires_grad_(True)
+    w_ref = w.detach().clone().requires_grad_(True)
+    ref = F.cross_entropy(F.linear(e_ref, w_ref), t)
+    ref.backward()
+    assert torch.allclose(loss, ref, atol=1e-5, rtol=1e-4)
+    assert torch.allclose(e.grad, e_ref.grad, atol=1e-5, rtol=1e-4)
+    assert torch.allclose(w.grad, w_ref.grad, atol=1e-5, rtol=1e-4)
+
+
+def test_fused_ce_probe_falls_back_on_cpu():
+    import model as model_mod
+
+    assert model_mod.probe_fused_ce("cpu", torch.float32) is False
+    assert model_mod.ce_backend_name() == "chunked_fallback"
+    assert model_mod.ce_probe_notes()
+
+
+def test_ce_backend_dispatch_and_runtime_fallback():
+    import model as model_mod
+
+    old_backend = model_mod._CE_BACKEND
+    old_cce = model_mod._cce_linear_cross_entropy
+    old_liger = model_mod._liger_flce_function
+    try:
+        torch.manual_seed(17)
+        e = torch.randn(10, 8, requires_grad=True)
+        w = torch.randn(32, 8, requires_grad=True)
+        t = torch.randint(0, 32, (10,))
+
+        # Selected CCE path is used when it succeeds.
+        calls = []
+
+        def fake_cce(e_in, w_in, t_in, reduction="mean"):
+            calls.append("cce")
+            return F.cross_entropy(F.linear(e_in, w_in), t_in, reduction=reduction)
+
+        model_mod._cce_linear_cross_entropy = fake_cce
+        model_mod._CE_BACKEND = "cut_cross_entropy"
+        loss = model_mod._linear_cross_entropy_impl(e, w, t)
+        assert calls == ["cce"]
+        loss.backward()
+        assert e.grad is not None and w.grad is not None
+
+        # A runtime failure permanently falls back to the chunked backend.
+        def failing_cce(*args, **kwargs):
+            calls.append("cce_fail")
+            raise RuntimeError("kernel unavailable")
+
+        model_mod._cce_linear_cross_entropy = failing_cce
+        model_mod._CE_BACKEND = "cut_cross_entropy"
+        e2 = e.detach().clone().requires_grad_(True)
+        w2 = w.detach().clone().requires_grad_(True)
+        loss2 = model_mod._linear_cross_entropy_impl(e2, w2, t)
+        loss2.backward()
+        assert calls[-1] == "cce_fail"
+        assert model_mod.ce_backend_name() == "chunked_fallback"
+        assert torch.isfinite(loss2)
+        assert torch.isfinite(e2.grad).all() and torch.isfinite(w2.grad).all()
+
+        # Liger wrapper passes the positional signature expected by Liger 0.8.7
+        # and requests reduction="sum" with the chunk memory budget.
+        class FakeLiger:
+            seen = None
+
+            @staticmethod
+            def apply(*args):
+                FakeLiger.seen = args
+                e_in, w_in, t_in = args[0], args[1], args[2]
+                total = F.cross_entropy(F.linear(e_in, w_in), t_in, reduction="sum")
+                return total, None, None, None
+
+        model_mod._liger_flce_function = FakeLiger
+        model_mod._CE_BACKEND = "liger_flce"
+        e3 = e.detach().clone().requires_grad_(True)
+        w3 = w.detach().clone().requires_grad_(True)
+        loss3 = model_mod._linear_cross_entropy_impl(e3, w3, t)
+        loss3.backward()
+        args = FakeLiger.seen
+        assert len(args) == 18
+        assert args[8] == "sum"
+        assert args[11] is torch.float32
+        assert args[16] is None
+        assert args[17] == model_mod.LIGER_CHUNK_MEM_CONST
+        e_ref = e.detach().clone().requires_grad_(True)
+        w_ref = w.detach().clone().requires_grad_(True)
+        ref = F.cross_entropy(F.linear(e_ref, w_ref), t)
+        ref.backward()
+        assert torch.allclose(loss3, ref, atol=1e-5, rtol=1e-4)
+        assert torch.allclose(e3.grad, e_ref.grad, atol=1e-5, rtol=1e-4)
+        assert torch.allclose(w3.grad, w_ref.grad, atol=1e-5, rtol=1e-4)
+    finally:
+        model_mod._CE_BACKEND = old_backend
+        model_mod._cce_linear_cross_entropy = old_cce
+        model_mod._liger_flce_function = old_liger
 

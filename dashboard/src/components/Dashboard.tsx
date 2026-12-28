@@ -364,6 +364,9 @@ export default function Dashboard() {
                   </div>
                   <div className="run-chips">
                     <span className="chip">{status}</span>
+                    {data.model_version && (
+                      <span className="chip chip-mono">{data.model_version}</span>
+                    )}
                     {data.gpu && <span className="chip">{data.gpu}</span>}
                     {data.git_sha && <span className="chip chip-mono">{data.git_sha}</span>}
                     {data.dataset_fingerprint && (
@@ -402,6 +405,11 @@ export default function Dashboard() {
                   <div className="k">val loss</div>
                   <div className="v">{nf(latest?.val_loss, 3)}</div>
                   <div className="s">latest</div>
+                </div>
+                <div className="cell">
+                  <div className="k">prose val</div>
+                  <div className="v">{nf(latest?.val_loss_prose, 3)}</div>
+                  <div className="s">prose retention</div>
                 </div>
                 <div className="cell">
                   <div className="k">best val</div>
@@ -605,6 +613,7 @@ export default function Dashboard() {
                       <th>step</th>
                       <th>train_loss</th>
                       <th>val_loss</th>
+                      <th>prose</th>
                       <th>lr</th>
                       <th>grad_norm</th>
                       <th>step_time</th>
@@ -621,6 +630,7 @@ export default function Dashboard() {
                           <td>{m.step}</td>
                           <td>{nf(m.train_loss, 3)}</td>
                           <td>{nf(m.val_loss, 3)}</td>
+                          <td>{nf(m.val_loss_prose, 3)}</td>
                           <td>{sci(m.lr)}</td>
                           <td>{nf(m.grad_norm, 3)}</td>
                           <td>{nf(m.step_time, 2)}</td>

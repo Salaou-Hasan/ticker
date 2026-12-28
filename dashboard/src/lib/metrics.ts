@@ -7,6 +7,8 @@ export type EvalSample = {
 export type Metric = {
   step: number;
   train_loss: number;
+  train_loss_chat?: number | null;
+  train_loss_prose?: number | null;
   val_loss: number | null;
   val_loss_chat?: number | null;
   val_loss_prose?: number | null;
@@ -24,6 +26,7 @@ export type Metric = {
 export type MetricsResponse = {
   status: string;
   model?: string | null;
+  model_version?: string | null;
   stage?: string | null;
   latest?: Metric | null;
   history: Metric[];

@@ -226,7 +226,7 @@ def main():
     os.makedirs(work_dir, exist_ok=True)
     sys.path.insert(0, work_dir)
 
-    from model import GPT, probe_fused_ce
+    from model import GPT, probe_fused_ce, ce_backend_name, ce_probe_notes
     from data_cache import EpochBatchSampler, unpack_tokens
     from evaluation import avg_repetition, eval_loss_deterministic, generate_samples, git_sha
 
@@ -256,14 +256,12 @@ def main():
         # slower and blows up memory (caused CUDA OOM in v17).
         cc_major = torch.cuda.get_device_capability(device)[0]
         amp_dtype = torch.bfloat16 if cc_major >= 8 else torch.float16
-        ce_backend = probe_fused_ce(device, amp_dtype)
+        probe_fused_ce(device, amp_dtype)
         if is_main:
             print("amp dtype:", amp_dtype, flush=True)
-            print(
-                "fused CE backend:",
-                "cut_cross_entropy" if ce_backend else "chunked_fallback",
-                flush=True,
-            )
+            print("fused CE backend:", ce_backend_name(), flush=True)
+            for note in ce_probe_notes():
+                print("  CE probe:", note, flush=True)
     else:
         amp_dtype = torch.float16
 
@@ -281,12 +279,21 @@ def main():
     weight_decay = float(CFG.get("weight_decay", 0.1))
 
     metrics_file = os.path.join(work_dir, CFG.get("metrics_file", "metrics.json"))
-    latest_path = os.path.join(work_dir, CFG.get("latest_file", "latest.pt"))
-    best_path = os.path.join(work_dir, CFG.get("best_file", "best.pt"))
-    final_path = os.path.join(work_dir, CFG.get("final_file", "final.pt"))
+    latest_path = os.path.join(work_dir, CFG.get("latest_file") or "latest.pt")
+    best_path = os.path.join(work_dir, CFG.get("best_file") or "best.pt")
+    final_path = os.path.join(work_dir, CFG.get("final_file") or "final.pt")
+    model_name = CFG.get("model_name", "Ticker")
+    model_version = CFG.get("model_version")
 
     train_ds, val_ds, dataset_tokens, dataset_fp = _load_dataset_pair(CFG, data_dir)
     domain_val_ds = _load_domain_val_datasets(CFG)
+
+    prose_replay_every = int(CFG.get("prose_replay_every", 0) or 0)
+    prose_replay_ds = None
+    prose_replay_dir = CFG.get("prose_replay_train_cache_dir")
+    if prose_replay_every > 0 and prose_replay_dir and os.path.exists(os.path.join(prose_replay_dir, "metadata.json")):
+        from data_cache import load_cache
+        prose_replay_ds = load_cache(prose_replay_dir)
 
     tokenizer_fp = None
     eval_tok = None
@@ -310,6 +317,7 @@ def main():
     history = []
     pending_opt_state = None
     pending_scaler_state = None
+    resumed = False
 
     if os.path.exists(latest_path):
         ck = torch.load(latest_path, map_location="cpu", weights_only=False)
@@ -327,12 +335,13 @@ def main():
             start_step = int(ck.get("step", 0)) + 1
             best_val = float(ck.get("best_val", float("inf")))
             history = ck.get("history", []) or []
+            resumed = True
             if is_main:
                 print(f"[{stage}] resuming from step {start_step}", flush=True)
         elif is_main:
-            print(f"[{stage}] latest.pt incompatible; starting fresh", flush=True)
-    elif CFG.get("init_from") and os.path.exists(CFG["init_from"]):
-        # Stage 2 SFT initialization: load weights only, start fresh optimizer & step count.
+            print(f"[{stage}] latest checkpoint incompatible with this stage; starting from init", flush=True)
+    if not resumed and CFG.get("init_from") and os.path.exists(CFG["init_from"]):
+        # Warm-start (continuation pretrain or SFT): load weights only, fresh optimizer/step.
         ck = torch.load(CFG["init_from"], map_location="cpu", weights_only=False)
         state = {k.removeprefix("_orig_mod."): v for k, v in ck["model_state"].items()}
         raw.load_state_dict(state)
@@ -420,6 +429,20 @@ def main():
         need_mask=need_mask,
     )
     prefetcher = AsyncPrefetcher(sampler.next_batch, use_cuda=use_cuda, buffer_size=4)
+    prose_sampler = None
+    prose_prefetcher = None
+    if prose_replay_ds is not None:
+        prose_sampler = EpochBatchSampler(
+            prose_replay_ds,
+            block_size=block,
+            batch_size=batch,
+            seed=seed + 7919,
+            rank=rank,
+            world_size=world,
+            doc_boundary_id=doc_boundary_id,
+            need_mask=False,
+        )
+        prose_prefetcher = AsyncPrefetcher(prose_sampler.next_batch, use_cuda=use_cuda, buffer_size=4)
 
     tokens_per_step = batch * grad_accum * block * world
     total_tokens = max_steps * tokens_per_step
@@ -439,7 +462,8 @@ def main():
             flush=True,
         )
         meta = {
-            "model": CFG.get("model_name", "Ticker"),
+            "model": model_name,
+            "model_version": model_version,
             "stage": stage,
             "n_params": n_params,
             "total_steps": max_steps,
@@ -459,7 +483,8 @@ def main():
     def make_payload(status, step, metric, latest_samples=None):
         return {
             "status": status,
-            "model": CFG.get("model_name", "Ticker"),
+            "model": model_name,
+            "model_version": model_version,
             "stage": stage,
             "latest": metric,
             "history": history,
@@ -486,6 +511,8 @@ def main():
         return {
             "model_state": {k: v.detach().cpu() for k, v in raw.state_dict().items()},
             "config": M,
+            "model_name": model_name,
+            "model_version": model_version,
             "stage": stage,
             "step": step,
             "best_val": best_val,
@@ -519,11 +546,21 @@ def main():
             ddp.train()
             opt.zero_grad(set_to_none=True)
             accum_loss = torch.zeros((), device=device)
+            base_loss_sum = torch.zeros((), device=device)
+            replay_loss_sum = torch.zeros((), device=device)
+            base_count = 0
+            replay_count = 0
             # Avoid per-step cuda.synchronize() stalls; time asynchronously between steps.
             step_t0 = time.time()
 
             for micro in range(grad_accum):
-                b = prefetcher.next()
+                global_micro = (step - 1) * grad_accum + micro
+                use_replay = (
+                    prose_prefetcher is not None
+                    and prose_replay_every > 0
+                    and (global_micro % prose_replay_every) == (prose_replay_every - 1)
+                )
+                b = (prose_prefetcher if use_replay else prefetcher).next()
                 if len(b) == 4:
                     x, y, m, d = b
                     d = d.to(device, non_blocking=use_cuda)
@@ -543,9 +580,17 @@ def main():
                         _, loss, _ = ddp(
                             x, y, loss_mask=mask, doc_ids=d, return_logits=False
                         )
-                        loss = loss.mean() / grad_accum
+                        loss_raw = loss.mean()
+                        loss = loss_raw / grad_accum
                     scaler.scale(loss).backward()
-                accum_loss = accum_loss + loss.detach().float()
+                loss_val = loss_raw.detach().float()
+                accum_loss = accum_loss + loss_val
+                if use_replay:
+                    replay_loss_sum = replay_loss_sum + loss_val
+                    replay_count += 1
+                else:
+                    base_loss_sum = base_loss_sum + loss_val
+                    base_count += 1
 
             if use_cuda:
                 scaler.unscale_(opt)
@@ -558,7 +603,7 @@ def main():
 
             is_eval = (step % eval_interval == 0 or step == max_steps)
             # .item() synchronizes the stream; measure true end-to-end step time.
-            train_loss = float(accum_loss.item())
+            train_loss = float((accum_loss / grad_accum).item())
             if use_cuda and (step == start_step or step % 25 == 0 or is_eval):
                 torch.cuda.synchronize()
             step_time = time.time() - step_t0
@@ -570,9 +615,20 @@ def main():
                     gathered = [None] * world
                     dist.all_gather_object(gathered, last_gpu_mem)
                     last_gpu_mems = [float(v) if v is not None else 0.0 for v in gathered]
+            if prose_prefetcher is not None:
+                train_chat_loss = float((base_loss_sum / max(1, base_count)).item()) if base_count else None
+                train_prose_loss = float((replay_loss_sum / max(1, replay_count)).item()) if replay_count else None
+            elif stage.startswith("pretrain"):
+                train_chat_loss = None
+                train_prose_loss = train_loss
+            else:
+                train_chat_loss = train_loss
+                train_prose_loss = None
             metric = {
                 "step": step,
                 "train_loss": train_loss,
+                "train_loss_chat": train_chat_loss,
+                "train_loss_prose": train_prose_loss,
                 "lr": float(lr),
                 "grad_norm": float(grad_norm.item()) if torch.is_tensor(grad_norm) else float(grad_norm),
                 "step_time": float(step_time),
@@ -627,8 +683,11 @@ def main():
                     else:
                         metric["samples_fresh"] = False
 
+                    prose_txt = ""
+                    if metric.get("val_loss_prose") is not None:
+                        prose_txt = f" | prose {metric['val_loss_prose']:.4f}"
                     print(
-                        f"[{stage}] step {step}/{max_steps} | train {train_loss:.4f} | val {val_loss:.4f} | "
+                        f"[{stage}] step {step}/{max_steps} | train {train_loss:.4f} | val {val_loss:.4f}{prose_txt} | "
                         f"lr {lr:.2e} | gnorm {metric['grad_norm']:.2f} | "
                         f"{metric['tokens_per_sec']:.0f} tok/s | tokens {tokens_seen / 1e6:.1f}M",
                         flush=True,
@@ -677,6 +736,8 @@ def main():
             print(f"[{stage}] training done, best val loss: {best_val}", flush=True)
     finally:
         prefetcher.close()
+        if prose_prefetcher is not None:
+            prose_prefetcher.close()
 
     if world > 1:
         dist.barrier()

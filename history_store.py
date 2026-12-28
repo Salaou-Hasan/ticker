@@ -11,6 +11,7 @@ import time
 STAGE_LABELS = {
     "pretrain_512": "Pretrain 512",
     "pretrain_1024": "Pretrain 1024",
+    "pretrain_cont": "Pretrain cont (1B)",
     "sft": "SFT",
 }
 
@@ -72,6 +73,7 @@ def build_run(meta, history, best_val, samples, latest=None, status="done", run_
         "archived_at": now,
         "status": status,
         "model": meta.get("model", "Ticker"),
+        "model_version": meta.get("model_version"),
         "stage": stage,
         "latest": latest,
         "history": history,

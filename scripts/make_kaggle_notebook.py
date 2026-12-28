@@ -36,23 +36,32 @@ def _read_py(path):
         return f.read()
 
 
-md("""# Ticker — Two-Stage From-Scratch Conversational AI (Kaggle GPU T4 x2)
+md("""# Ticker V20 — Continuation Pretrain + Expanded SFT (Kaggle GPU T4 x2)
 
-Train **Ticker**, a ~114M parameter GPT (`SwiGLU 2048`, `QK-Norm`,
-`GQA`, `RoPE` with document reset, padded vocab `50304`, `BLOCK_SIZE=1024`),
+Continue training **Ticker**, a ~114M parameter GPT (`SwiGLU 2048`, `QK-Norm`,
+`GQA`, `RoPE` with document reset, padded vocab `50304`, fixed `BLOCK_SIZE=1024`),
 using a **two-stage pipeline**:
 
-1. **Stage 1 — Pretrain** (`all_tokens`): FineWeb-Edu sample prose (with WikiText-103 fallback)
-   streamed into sharded uint16 (int16 bit-pattern) mmap caches with `<|end_conversation|>` doc boundaries, pure PyTorch (no NumPy).
-2. **Stage 2 — SFT** (`assistant_only`): rebalanced, deduplicated dialogues
-   (curated + OASST1 + Alpaca + Dolly + capped UltraChat), initialized from Stage 1 `best_pretrain.pt`.
+1. **Stage 1 — Continuation Pretrain** (`all_tokens`): warm-start from the V19
+   pretrain best checkpoint and stream **1B fresh** FineWeb-Edu prose tokens
+   (skipping the V19 slice), tokenized into sharded uint16 mmap caches with
+   `<|end_conversation|>` doc boundaries, pure PyTorch (no NumPy).
+2. **Stage 2 — SFT** (`assistant_only`, 2x V19 token budget): expanded,
+   deduplicated dialogues (curated + OASST1 + Alpaca + Dolly + UltraChat) mixed
+   with 10% prose replay, initialized from `Ticker_V20_pretrain_best.pt`.
+   Prose validation loss (`val_loss_prose`) is tracked alongside chat loss.
+
+Outputs are versioned as `Ticker_V20_latest.pt`, `Ticker_V20_best.pt`,
+`Ticker_V20_final.pt` (pretrain artifacts keep the `Ticker_V20_pretrain_*` prefix).
 
 **Before running:** Settings → Accelerator → GPU T4 x2. Enable Internet.
-Optional: attach a pre-tokenized Kaggle Dataset via `PREBUILT_CACHE_DIR` to skip data prep.""")
+Attach the `ticker-pretrain-ckpt` dataset to seed the V19 checkpoint (or set
+`PREBUILT_CKPT_DIR`); optional `PREBUILT_CACHE_DIR` reuses pre-tokenized caches.""")
 
 code("""# Install dependencies not pre-installed on Kaggle
 !pip install -q tiktoken datasets
-!pip install -q cut-cross-entropy || true""")
+!pip install -q cut-cross-entropy==25.1.1 || true
+!pip install -q liger-kernel==0.8.7 || true""")
 
 # Write canonical repo modules so notebook uses exact same code (zero duplication).
 for mod_name in ("config.py", "muon.py", "model.py", "tokenizer.py", "conversations.py", "data_cache.py", "evaluation.py", "kaggle_trainer.py"):
@@ -73,30 +82,27 @@ except Exception:
 # Hyperparameters and stage presets live in config.py (single source of truth).
 import config as cfg
 
-MODEL_NAME = "Ticker"
+MODEL_NAME = cfg.MODEL_NAME
+MODEL_VERSION = cfg.MODEL_VERSION
 DATA_DIR = os.path.join(WORK_DIR, "data")
 # Point to an attached Kaggle Dataset directory to reuse pre-tokenized uint16 shards.
 PREBUILT_CACHE_DIR = os.environ.get("PREBUILT_CACHE_DIR", "")
-# Optional attached checkpoint dataset to resume stage 1b / SFT after an interruption.
+# Optional attached checkpoint dataset to resume V20 stages / seed the V19 init.
 PREBUILT_CKPT_DIR = os.environ.get("PREBUILT_CKPT_DIR", "")
 CACHE_ROOT = PREBUILT_CACHE_DIR if (PREBUILT_CACHE_DIR and os.path.exists(PREBUILT_CACHE_DIR)) else os.path.join(WORK_DIR, "token_cache")
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(CACHE_ROOT, exist_ok=True)
 
-MODEL_CFG = cfg.model_config(max_seq=512)
-MODEL_CFG_1024 = cfg.model_config(max_seq=cfg.BLOCK_SIZE)
-PRETRAIN_MAX_TOKENS = cfg.PRETRAIN_MAX_TOKENS
-PRETRAIN_512_STEPS = cfg.PRETRAIN_512_STEPS
-PRETRAIN_1024_STEPS = cfg.PRETRAIN_1024_STEPS
-ULTRACHAT_EXAMPLES = cfg.ULTRACHAT_EXAMPLES
-SFT_STEPS = cfg.SFT_MAX_STEPS
+MODEL_CFG = cfg.model_config(max_seq=cfg.BLOCK_SIZE)
+PRETRAIN_512_CONFIG, PRETRAIN_1024_CONFIG, PRETRAIN_CONT_CONFIG, SFT_CONFIG = cfg.build_stage_configs(
+    WORK_DIR, CACHE_ROOT, model_name=MODEL_NAME, compile=True
+)
 VAL_FRACTION = cfg.VAL_FRACTION
 SEED = cfg.SEED
 COMPILE = True
-
-PRETRAIN_512_CONFIG, PRETRAIN_1024_CONFIG, SFT_CONFIG = cfg.build_stage_configs(
-    WORK_DIR, CACHE_ROOT, model_name=MODEL_NAME, compile=COMPILE
-)
+print("model:", MODEL_NAME, "version:", MODEL_VERSION)
+print("final checkpoints:", cfg.versioned_filenames(MODEL_VERSION))
+print("LIVE_STATUS " + json.dumps({"status": "preparing", "model": MODEL_NAME, "model_version": MODEL_VERSION, "stage": "pretrain_cont"}), flush=True)
 
 # Throughput tuning by GPU (keeps effective tokens/step high, stays OOM-safe).
 import torch
@@ -137,30 +143,27 @@ def _tune_stage(cfg_stage, seq):
 
 PRETRAIN_512_CONFIG = _tune_stage(PRETRAIN_512_CONFIG, 512)
 PRETRAIN_1024_CONFIG = _tune_stage(PRETRAIN_1024_CONFIG, 1024)
+PRETRAIN_CONT_CONFIG = _tune_stage(PRETRAIN_CONT_CONFIG, 1024)
 SFT_CONFIG = _tune_stage(SFT_CONFIG, 1024)
 
-with open(os.path.join(WORK_DIR, "pretrain_512_config.json"), "w", encoding="utf-8") as f:
-    json.dump(PRETRAIN_512_CONFIG, f, indent=2)
-with open(os.path.join(WORK_DIR, "pretrain_1024_config.json"), "w", encoding="utf-8") as f:
-    json.dump(PRETRAIN_1024_CONFIG, f, indent=2)
-with open(os.path.join(WORK_DIR, "sft_config.json"), "w", encoding="utf-8") as f:
-    json.dump(SFT_CONFIG, f, indent=2)
+for fname, stage_cfg in (
+    ("pretrain_512_config.json", PRETRAIN_512_CONFIG),
+    ("pretrain_1024_config.json", PRETRAIN_1024_CONFIG),
+    ("pretrain_cont_config.json", PRETRAIN_CONT_CONFIG),
+    ("sft_config.json", SFT_CONFIG),
+):
+    with open(os.path.join(WORK_DIR, fname), "w", encoding="utf-8") as f:
+        json.dump(stage_cfg, f, indent=2)
 print("stage configs:")
-for name, c, seq in [("pretrain_512", PRETRAIN_512_CONFIG, 512), ("pretrain_1024", PRETRAIN_1024_CONFIG, 1024), ("sft", SFT_CONFIG, 1024)]:
-    print(name, "bs", c["batch_size"], "ga", c["grad_accum"], "seq", seq, "tokens/step", c.get("tokens_per_step"), "max_steps", c["max_steps"])
-
-def _find_prebuilt_ckpt():
-    candidates = []
-    if PREBUILT_CKPT_DIR:
-        candidates.append(PREBUILT_CKPT_DIR)
-    if os.path.isdir("/kaggle/input"):
-        for name in sorted(os.listdir("/kaggle/input")):
-            candidates.append(os.path.join("/kaggle/input", name))
-    for d in candidates:
-        p = os.path.join(d, "best_pretrain.pt")
-        if os.path.exists(p):
-            return p
-    return None""")
+for name, c, seq in [
+    ("pretrain_512", PRETRAIN_512_CONFIG, 512),
+    ("pretrain_1024", PRETRAIN_1024_CONFIG, 1024),
+    ("pretrain_cont", PRETRAIN_CONT_CONFIG, 1024),
+    ("sft", SFT_CONFIG, 1024),
+]:
+    print(name, "bs", c["batch_size"], "ga", c["grad_accum"], "seq", seq,
+          "tokens/step", c.get("tokens_per_step"), "max_steps", c["max_steps"],
+          "out", c["best_file"])""")
 
 code(r"""# Load canonical modules
 sys.path.insert(0, WORK_DIR)
@@ -216,24 +219,26 @@ def _pretrain_ok(txt):
         return False
     return True
 
-def prepare_pretrain_cache(tok):
-    train_dir = PRETRAIN_512_CONFIG["train_cache_dir"]
-    val_dir = PRETRAIN_512_CONFIG["val_cache_dir"]
+def prepare_pretrain_cont_cache(tok):
+    train_dir = PRETRAIN_CONT_CONFIG["train_cache_dir"]
+    val_dir = PRETRAIN_CONT_CONFIG["val_cache_dir"]
+    skip_docs = int(cfg.PRETRAIN_CONT_SKIP_DOCS)
     cache_cfg = {
-        "recipe": "fineweb_edu_stream_v3",
-        "max_tokens": cfg.PRETRAIN_MAX_TOKENS,
+        "recipe": "fineweb_edu_stream_v4_cont",
+        "max_tokens": cfg.PRETRAIN_CONT_DATA_TOKENS,
+        "skip_docs": skip_docs,
         "min_chars": cfg.PRETRAIN_MIN_CHARS,
         "min_score": cfg.PRETRAIN_MIN_SCORE,
         "val_fraction": VAL_FRACTION,
         "seed": SEED,
     }
-    tw, vw, reused = _open_pair(tok, train_dir, val_dir, "all_tokens", cache_cfg, "pretrain", "prose", False)
+    tw, vw, reused = _open_pair(tok, train_dir, val_dir, "all_tokens", cache_cfg, "pretrain_cont", "prose", False)
     if reused:
-        print(f"reusing cached pretrain shards: {len(tw.dataset)/1e6:.1f}M train + {len(vw.dataset)/1e6:.1f}M val tokens", flush=True)
+        print(f"reusing cached continuation prose shards: {len(tw.dataset)/1e6:.1f}M train + {len(vw.dataset)/1e6:.1f}M val tokens", flush=True)
         return
     boundary_id = tok.special_tokens[END_CONVERSATION]
-    target = int(cfg.PRETRAIN_MAX_TOKENS)
-    stats = {"docs_seen": 0, "docs_kept": 0, "docs_filtered": 0, "duplicates": 0,
+    target = int(cfg.PRETRAIN_CONT_DATA_TOKENS)
+    stats = {"docs_skipped": skip_docs, "docs_seen": 0, "docs_kept": 0, "docs_filtered": 0, "duplicates": 0,
              "train_tokens": 0, "val_tokens": 0, "source": "fineweb-edu"}
     seen_hashes = set()
 
@@ -256,10 +261,14 @@ def prepare_pretrain_cache(tok):
 
     t0 = time.time()
     last_report = 0
+    raw_seen = 0
     try:
         ds = load_dataset("HuggingFaceFW/fineweb-edu", name="sample-10BT", split="train", streaming=True)
         batch = []
         for r in ds:
+            raw_seen += 1
+            if raw_seen <= skip_docs:
+                continue
             stats["docs_seen"] += 1
             txt = (r.get("text") or "").strip()
             if not txt:
@@ -289,8 +298,8 @@ def prepare_pretrain_cache(tok):
                 tot = stats["train_tokens"] + stats["val_tokens"]
                 if stats["docs_seen"] - last_report >= 25000:
                     last_report = stats["docs_seen"]
-                    print(f"pretrain {tot/1e6:.1f}M/{target/1e6:.0f}M tokens | kept {stats['docs_kept']} | "
-                          f"filtered {stats['docs_filtered']} | {time.time()-t0:.0f}s", flush=True)
+                    print(f"continuation pretrain {tot/1e6:.1f}M/{target/1e6:.0f}M tokens | kept {stats['docs_kept']} | "
+                          f"filtered {stats['docs_filtered']} | raw {raw_seen} | {time.time()-t0:.0f}s", flush=True)
                 if tot >= target:
                     break
         if batch and (stats["train_tokens"] + stats["val_tokens"]) < target:
@@ -327,9 +336,10 @@ def prepare_pretrain_cache(tok):
 
     train_ds = tw.finalize()
     val_ds = vw.finalize()
+    stats["docs_seen_total"] = raw_seen
     stats["train_tokens_final"] = len(train_ds)
     stats["val_tokens_final"] = len(val_ds)
-    print("pretrain cache built:", {k: v for k, v in stats.items()}, flush=True)
+    print("continuation prose cache built:", {k: v for k, v in stats.items()}, flush=True)
 
 def _norm_text(s):
     return " ".join((s or "").strip().lower().split())
@@ -428,7 +438,7 @@ def prepare_sft_cache(tok):
     train_dir = SFT_CONFIG["train_cache_dir"]
     val_dir = SFT_CONFIG["val_cache_dir"]
     cache_cfg = {
-        "recipe": "sft_mix_v3",
+        "recipe": "sft_mix_v4",
         "val_fraction": VAL_FRACTION,
         "seed": SEED,
         "max_conv_tokens": cfg.SFT_MAX_CONV_TOKENS,
@@ -676,13 +686,65 @@ def prepare_sft_cache(tok):
 
 def prepare_caches():
     tok = ConversationalTokenizer()
-    prepare_pretrain_cache(tok)
+    print(f"[data] building continuation prose cache ({cfg.PRETRAIN_CONT_DATA_TOKENS/1e9:.2f}B tokens, skip {cfg.PRETRAIN_CONT_SKIP_DOCS} docs)", flush=True)
+    prepare_pretrain_cont_cache(tok)
+    print("[data] building expanded SFT cache", flush=True)
     prepare_sft_cache(tok)
+    print("[data] all caches ready", flush=True)
+    print("LIVE_STATUS " + json.dumps({"status": "data_ready", "model": MODEL_NAME, "model_version": MODEL_VERSION, "stage": "pretrain_cont"}), flush=True)
 
 prepare_caches()""")
 
-code(r"""# ===================== LAUNCH TWO-STAGE TRAINING (DDP ON T4 x2) =====================
-import subprocess
+code(r"""# ===================== SEED CHECKPOINTS + LAUNCH V20 TRAINING (DDP ON T4 x2) =====================
+import subprocess, shutil
+
+def _attached_dirs():
+    dirs = []
+    if PREBUILT_CKPT_DIR and os.path.isdir(PREBUILT_CKPT_DIR):
+        dirs.append(PREBUILT_CKPT_DIR)
+    if os.path.isdir("/kaggle/input"):
+        for name in sorted(os.listdir("/kaggle/input")):
+            p = os.path.join("/kaggle/input", name)
+            if os.path.isdir(p):
+                dirs.append(p)
+    return dirs
+
+def seed_checkpoints():
+    seeded = []
+    versioned = cfg.versioned_filenames(MODEL_VERSION)
+    for d in _attached_dirs():
+        try:
+            files = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for fn in files:
+            src = os.path.join(d, fn)
+            if not os.path.isfile(src) or not fn.endswith(".pt"):
+                continue
+            if fn.startswith(f"Ticker_{MODEL_VERSION}_") or fn == cfg.PRETRAIN_INIT_FILE:
+                dst = os.path.join(WORK_DIR, fn)
+            elif fn == "best_pretrain.pt" and cfg.PRETRAIN_INIT_FILE not in files:
+                # Legacy V19 checkpoint dataset: mount under its versioned init name.
+                dst = os.path.join(WORK_DIR, cfg.PRETRAIN_INIT_FILE)
+            else:
+                continue
+            if not os.path.exists(dst):
+                shutil.copyfile(src, dst)
+                seeded.append(os.path.basename(dst))
+    if seeded:
+        print("seeded checkpoints:", seeded, flush=True)
+    has_v20_latest = os.path.exists(os.path.join(WORK_DIR, cfg.stage_filenames(MODEL_VERSION, "pretrain_cont")["latest"]))
+    has_v19_init = os.path.exists(os.path.join(WORK_DIR, cfg.PRETRAIN_INIT_FILE))
+    if not has_v20_latest and not has_v19_init:
+        raise RuntimeError(
+            f"Missing V19 warm-start checkpoint {cfg.PRETRAIN_INIT_FILE}; attach the ticker-pretrain-ckpt dataset "
+            "or place the V19 pretrain checkpoint in PREBUILT_CKPT_DIR."
+        )
+    print("init checkpoint checks:", {
+        "v19_init": has_v19_init,
+        "v20_pretrain_latest": has_v20_latest,
+        "final_targets": versioned,
+    }, flush=True)
 
 def run_stage(cfg_path, label):
     trainer = os.path.join(WORK_DIR, "kaggle_trainer.py")
@@ -705,49 +767,20 @@ def run_stage(cfg_path, label):
         raise RuntimeError(f"{label} failed with exit code {rc}")
     print(f"=== {label} finished ===", flush=True)
 
-import shutil
-
-def seed_resume_checkpoint():
-    src = _find_prebuilt_ckpt()
-    if not src:
-        print("no attached resume checkpoint; starting from stage1a", flush=True)
-        return
-    dst_best = os.path.join(WORK_DIR, "best_pretrain.pt")
-    dst_latest = os.path.join(WORK_DIR, "latest_pretrain.pt")
-    if not os.path.exists(dst_best):
-        shutil.copyfile(src, dst_best)
-        print("seeded best_pretrain.pt from", src, flush=True)
-    if not os.path.exists(dst_latest):
-        shutil.copyfile(dst_best, dst_latest)
-        print("seeded latest_pretrain.pt from", dst_best, flush=True)
-
-# True from-scratch Muon run: do not auto-seed old AdamW pretrain checkpoints.
-RESUME_FROM_PRETRAIN = os.environ.get("RESUME_FROM_PRETRAIN", "0") == "1"
-if RESUME_FROM_PRETRAIN:
-    seed_resume_checkpoint()
-else:
-    for _f in (
-        "best_pretrain_512.pt", "latest_pretrain_512.pt", "final_pretrain_512.pt",
-        "best_pretrain.pt", "latest_pretrain.pt", "final_pretrain.pt",
-        "best.pt", "latest.pt", "final.pt", "metrics.json",
-    ):
-        _p = os.path.join(WORK_DIR, _f)
-        if os.path.exists(_p):
-            os.remove(_p)
-    print("from-scratch run: skipping prebuilt pretrain checkpoint seeding and clearing stale checkpoints", flush=True)
-
-if RESUME_FROM_PRETRAIN and os.path.exists(os.path.join(WORK_DIR, "latest_pretrain.pt")):
-    print("stage1a skipped: resuming stage1b from existing checkpoint", flush=True)
-else:
-    run_stage(os.path.join(WORK_DIR, "pretrain_512_config.json"), "stage1a_pretrain_512")
-run_stage(os.path.join(WORK_DIR, "pretrain_1024_config.json"), "stage1b_pretrain_1024")
+seed_checkpoints()
+run_stage(os.path.join(WORK_DIR, "pretrain_cont_config.json"), "stage1c_pretrain_cont")
 run_stage(os.path.join(WORK_DIR, "sft_config.json"), "stage2_sft")""")
 
 code(r"""# ===================== SAMPLE GENERATION =====================
 from evaluation import generate_samples, avg_repetition
 
 tok = ConversationalTokenizer()
-best_ckpt = torch.load(os.path.join(WORK_DIR, "best.pt"), map_location="cpu", weights_only=False)
+_vfiles = cfg.versioned_filenames(MODEL_VERSION)
+best_ckpt_path = os.path.join(WORK_DIR, _vfiles["best"])
+if not os.path.exists(best_ckpt_path):
+    best_ckpt_path = os.path.join(WORK_DIR, _vfiles["final"])
+print("sample checkpoint:", best_ckpt_path, flush=True)
+best_ckpt = torch.load(best_ckpt_path, map_location="cpu", weights_only=False)
 m = GPT(**best_ckpt["config"]).to(device)
 m.load_state_dict(best_ckpt["model_state"])
 m = m.to(torch.float16 if device == "cuda" else torch.float32).eval()
@@ -761,21 +794,23 @@ for s in samples:
 
 md("""## After training
 
-1. Download `best.pt` and `metrics.json` from the Output tab.
+1. Download `Ticker_V20_best.pt`, `Ticker_V20_latest.pt`, `Ticker_V20_final.pt`
+   (and `metrics.json`) from the Output tab.
 2. Chat locally with streaming + multi-turn history:
    ```bash
-   CKPT=best.pt python serve_local.py
+   CKPT=Ticker_V20_best.pt python serve_local.py
    ```
 3. Serve metrics + streaming `/generate` locally with `python serve_api.py`, then
    run the Next.js dashboard (`cd dashboard && npm run dev`) and open
    `http://localhost:3000`.
 
 ## Notes
-- Pure PyTorch/CUDA (zero NumPy): batched fp16 Newton-Schulz Muon + fused AdamW, `fp16` + `GradScaler`, chunked linear cross-entropy, fp16 residual stream, `RMSNorm` with fp32 internal accumulation, QK-Norm, dropout=0, fused compile, and streaming pre-tokenized mmap caches.
-- Data prep streams high-quality FineWeb-Edu (`int_score >= 3`, length/repetition filters, exact dedupe), tokenizes in multi-threaded batches, and writes sharded uint16 caches; SFT is deduplicated, prompt-level train/val split, and source-balanced.
-- Micro-batch is 32/GPU at block 512 and 16/GPU at block 1024 with 4 gradient accumulation steps (same 131,072 tokens/step as before).
-- Save `token_cache/` as a Kaggle Dataset and set `PREBUILT_CACHE_DIR` to skip re-tokenizing on restarts.
-- Training resumes cleanly from `latest_pretrain.pt` (Stage 1) or `latest.pt` (Stage 2).""")
+- Pure PyTorch/CUDA (zero NumPy): batched fp16 Newton-Schulz Muon + fused AdamW, `fp16` + `GradScaler`, fused linear cross-entropy (cut-cross-entropy on Ampere+, Liger Triton on T4, chunked fallback otherwise), fp16 residual stream, `RMSNorm` with fp32 internal accumulation, QK-Norm, dropout=0, fused compile, and streaming pre-tokenized mmap caches.
+- Continuation pretrain skips the V19 FineWeb-Edu slice, streams 1.05B fresh tokens (2% val) through strict quality filters and exact dedupe, tokenizes in batches, and writes sharded uint16 caches. Fixed `BLOCK_SIZE=1024`.
+- SFT expands UltraChat to 180M tokens (2x V19 token budget overall), uses deduplicated source-balanced dialogues, and mixes one prose replay microbatch every 10 microbatches. `val_loss_prose` and `val_loss_chat` are both evaluated each interval.
+- Versioned checkpoints: `Ticker_V20_pretrain_latest/best/final.pt` for Stage 1c and `Ticker_V20_latest/best/final.pt` for Stage 2.
+- Training resumes cleanly from the versioned latest checkpoints; attach them as a Kaggle Dataset to resume across sessions.
+- Save `token_cache/` as a Kaggle Dataset and set `PREBUILT_CACHE_DIR` to skip re-tokenizing on restarts.""")
 
 nb = {
     "nbformat": 4,

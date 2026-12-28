@@ -182,7 +182,7 @@ export function statusClassOf(
   hasData: boolean,
   error: string | null
 ): string {
-  if (status === "training" || status === "data_ready") return "running";
+  if (status === "training" || status === "data_ready" || status === "preparing") return "running";
   if (status === "done") return "done";
   if (status === "error" || (error && !hasData)) return "error";
   return "idle";

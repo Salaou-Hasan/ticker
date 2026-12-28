@@ -46,7 +46,7 @@ def write_payload(payload):
 
 
 state = {"meta": {}, "history": [], "best_val": None, "samples": None, "last_completed": None}
-STAGE_ORDER = {"pretrain_512": 0, "pretrain_1024": 1, "sft": 2}
+STAGE_ORDER = {"pretrain_512": 0, "pretrain_1024": 1, "pretrain_cont": 2, "sft": 3}
 
 
 def kaggle_cmd():
@@ -102,6 +102,39 @@ def run_once():
     try:
         for raw in proc.stdout:
             line = raw.strip()
+            if line.startswith("LIVE_STATUS "):
+                try:
+                    s = json.loads(line[len("LIVE_STATUS "):])
+                except Exception:
+                    continue
+                if not isinstance(s, dict) or history:
+                    continue
+                new_stage = s.get("stage")
+                if new_stage and last_stage and new_stage != last_stage:
+                    continue
+                if s.get("model"):
+                    meta = dict(meta)
+                    meta["model"] = s.get("model")
+                if s.get("model_version"):
+                    meta = dict(meta)
+                    meta["model_version"] = s.get("model_version")
+                if new_stage:
+                    meta = dict(meta)
+                    meta["stage"] = new_stage
+                    last_stage = new_stage
+                state["meta"] = meta
+                payload = {
+                    "status": s.get("status", "preparing"),
+                    "model": meta.get("model", "Ticker"),
+                    "model_version": meta.get("model_version"),
+                    "stage": meta.get("stage"),
+                    "latest": None,
+                    "history": [],
+                    "best_val": None,
+                    "samples": None,
+                }
+                write_payload(payload)
+                continue
             if line.startswith("LIVE_META "):
                 try:
                     new_meta = json.loads(line[len("LIVE_META "):])
@@ -176,6 +209,7 @@ def run_once():
             payload = {
                 "status": status,
                 "model": meta.get("model", "Ticker"),
+                "model_version": meta.get("model_version"),
                 "stage": meta.get("stage"),
                 "latest": m,
                 "history": history,
@@ -246,6 +280,7 @@ def main():
             payload = {
                 "status": "done" if (use is state.get("last_completed") and ks == "ERROR") else status,
                 "model": use["meta"].get("model", "Ticker"),
+                "model_version": use["meta"].get("model_version"),
                 "stage": use["meta"].get("stage"),
                 "latest": use["history"][-1] if use["history"] else None,
                 "history": use["history"],

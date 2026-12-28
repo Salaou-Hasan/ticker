@@ -88,6 +88,8 @@ export default function HistoryDashboard() {
 
   const finalVal =
     latest?.val_loss ?? lastValue(history, (m) => m.val_loss);
+  const finalProse =
+    latest?.val_loss_prose ?? lastValue(history, (m) => m.val_loss_prose);
   const tokensSeen = latest?.tokens_seen ?? run?.tokens_seen ?? null;
   const tokensTotal = run?.tokens_total ?? null;
   const tokensPctNum =
@@ -238,6 +240,12 @@ export default function HistoryDashboard() {
                   </div>
                   <div className="run-chips">
                     <span className="chip">{status}</span>
+                    {run.model && (
+                      <span className="chip chip-mono">{run.model}</span>
+                    )}
+                    {run.model_version && (
+                      <span className="chip chip-mono">{run.model_version}</span>
+                    )}
                     {run.gpu && <span className="chip">{run.gpu}</span>}
                     {run.git_sha && (
                       <span className="chip chip-mono">{run.git_sha}</span>
@@ -278,6 +286,11 @@ export default function HistoryDashboard() {
                   <div className="k">final val loss</div>
                   <div className="v">{nf(finalVal, 3)}</div>
                   <div className="s">last evaluation</div>
+                </div>
+                <div className="cell">
+                  <div className="k">final prose val</div>
+                  <div className="v">{nf(finalProse, 3)}</div>
+                  <div className="s">prose retention</div>
                 </div>
                 <div className="cell">
                   <div className="k">best val</div>
