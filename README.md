@@ -1,4 +1,4 @@
-# Ticker — From-Scratch Conversational AI (Kaggle T4 x2 + Next.js Dashboard)
+﻿# Ticker â€” From-Scratch Conversational AI (Kaggle T4 x2 + Next.js Dashboard)
 
 Two-stage GPT (~114M params with SwiGLU `2048`, QK-Norm, padded vocab `50304`, `BLOCK_SIZE=1024`; fused/chunked linear cross-entropy, fp16 residual stream, dropout=0)
 trained from random weights on Kaggle free GPUs (`Tesla T4 x2`).
@@ -16,7 +16,7 @@ Live training metrics and eval samples are viewed in a Next.js dashboard.
 - Two-stage training on sharded `uint16` memmap caches:
   1. **Stage 1 (`pretrain`)**: FineWeb-Edu sample prose (WikiText-103 fallback), `all_tokens` loss
   2. **Stage 2 (`sft`)**: OpenAssistant + Alpaca + UltraChat 200k multi-turn dialogues, `assistant_only` loss masking
-- Epoch-based shuffled chunk sampling, async CPU→GPU prefetching, deterministic/domain validation (`val_loss_chat`, `val_loss_prose`), live eval sample generation, and git/fingerprint stamping
+- Epoch-based shuffled chunk sampling, async CPUâ†’GPU prefetching, deterministic/domain validation (`val_loss_chat`, `val_loss_prose`), live eval sample generation, and git/fingerprint stamping
 
 ## Files
 - `model.py` - GPT architecture, optimizer param grouping, doc-aware masking, streaming generation
@@ -24,10 +24,10 @@ Live training metrics and eval samples are viewed in a Next.js dashboard.
 - `tokenizer.py` - `ConversationalTokenizer` (`gpt2` + 4 special tokens, version `1.1.0`)
 - `conversations.py` - formatting, validation, and `all_tokens`/`assistant_only` loss masking
 - `data_cache.py` - sharded `uint16` memmap cache, `EpochBatchSampler`, deterministic val batches
-- `preprocess.py` - CLI to build train/val `uint16` caches from JSONL (`--mode conversations|text`)
+- `scripts/preprocess.py` - CLI to build train/val `uint16` caches from JSONL (`--mode conversations|text`)
 - `evaluation.py` - fixed conversational eval prompts, deterministic val loss, `git_sha()`
 - `kaggle_trainer.py` - DDP `torchrun` two-stage trainer for Kaggle GPU T4 x2
-- `make_kaggle_notebook.py` - generates `kaggle_train.ipynb` and `kaggle_kernel/kaggle_train.ipynb`
+- `scripts/make_kaggle_notebook.py` - generates `kaggle_train.ipynb` and `kaggle_kernel/kaggle_train.ipynb`
 - `live_sync.py` - streams Kaggle logs (both stages + eval samples) into `metrics.json` and archives completed stages
 - `history_store.py` - persists completed runs to `dashboard/public/history.json`
 - `serve_api.py` - local HTTP API for `/metrics` and localhost-only multi-turn SSE `/generate`
@@ -38,7 +38,7 @@ Live training metrics and eval samples are viewed in a Next.js dashboard.
 ## Train on Kaggle (GPU T4 x2)
 
 1. Upload `kaggle_train.ipynb` to Kaggle (or push `kaggle_kernel/` via the Kaggle CLI).
-2. Settings → Accelerator → GPU T4 x2. Enable Internet. Optionally add a Kaggle Secret named `HF_TOKEN`.
+2. Settings â†’ Accelerator â†’ GPU T4 x2. Enable Internet. Optionally add a Kaggle Secret named `HF_TOKEN`.
 3. Optional: attach a pre-tokenized Kaggle Dataset and set `PREBUILT_CACHE_DIR` to skip data prep on restarts.
 4. Run all cells. Stage 1 saves `best_pretrain.pt` and resumes from `latest_pretrain.pt`; Stage 2 initializes from `best_pretrain.pt`, saves `best.pt`, and resumes from `latest.pt`.
 5. Download `best.pt` and `metrics.json` from the Output tab.
@@ -111,3 +111,4 @@ cd dashboard && npm run typecheck && npm run build
 
 ## Limits
 A ~114M model trained from scratch is still small. For a production-grade assistant, fine-tune a larger pretrained base model.
+
