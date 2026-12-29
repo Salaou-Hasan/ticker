@@ -48,6 +48,7 @@ export default function BenchmarksDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [tab, setTab] = useState<"overview" | "compare">("overview");
   const ctrlRef = useRef<AbortController | null>(null);
 
   const load = useCallback(() => {
@@ -100,6 +101,55 @@ export default function BenchmarksDashboard() {
       heatmap: heatmapOption(data),
     };
   }, [data]);
+
+  const compareCharts = useMemo(() => {
+    if (!compare) return null;
+    const domains = compare.domain_deltas;
+    const names = domains.map((d) => d.name.replace(" and ", " & "));
+    const mkBar = (title: string, v20: number[], v21: number[], yMax: number, yLabel: string): any => ({
+      animation: false,
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+      legend: { data: ["V20", "V21"], top: 0, textStyle: { color: "#cfcfcf" } },
+      grid: { left: 50, right: 20, top: 36, bottom: 70 },
+      xAxis: { type: "category", data: names, axisLabel: { color: "#bdbdbd", rotate: 28, interval: 0, fontSize: 11 }, axisLine: { lineStyle: { color: "#333" } } },
+      yAxis: { type: "value", max: yMax, axisLabel: { color: "#bdbdbd", formatter: `{value}${yLabel}` }, splitLine: { lineStyle: { color: "#222" } } },
+      series: [
+        { name: "V20", type: "bar", data: v20, itemStyle: { color: "#6b7280", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#9ca3af", fontSize: 10, formatter: (p:any) => `${p.value}${yLabel}` } },
+        { name: "V21", type: "bar", data: v21, itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#d1fae5", fontSize: 10, formatter: (p:any) => `${p.value}${yLabel}` } },
+      ],
+    });
+    const acc20 = domains.map((d) => +(((d.v20.accuracy ?? 0) * 100).toFixed(1)));
+    const acc21 = domains.map((d) => +(((d.v21.accuracy ?? 0) * 100).toFixed(1)));
+    const score20 = domains.map((d) => +(((d.v20.mean_score ?? 0) * 100).toFixed(1)));
+    const score21 = domains.map((d) => +(((d.v21.mean_score ?? 0) * 100).toFixed(1)));
+    const deltaScore = domains.map((d) => +((d.delta_mean_score * 100).toFixed(1)));
+    const deltaAcc = domains.map((d) => +((d.delta_accuracy * 100).toFixed(1)));
+    const overall: any = {
+      animation: false,
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+      legend: { data: ["V20", "V21"], top: 0, textStyle: { color: "#cfcfcf" } },
+      grid: { left: 50, right: 20, top: 36, bottom: 30 },
+      xAxis: { type: "category", data: ["Accuracy", "Mean score"], axisLabel: { color: "#bdbdbd" }, axisLine: { lineStyle: { color: "#333" } } },
+      yAxis: { type: "value", max: 100, axisLabel: { color: "#bdbdbd", formatter: "{value}%" }, splitLine: { lineStyle: { color: "#222" } } },
+      series: [
+        { name: "V20", type: "bar", data: [+(((compare.v20.overall.overall_accuracy ?? 0) * 100).toFixed(1)), +(((compare.v20.overall.mean_score ?? 0) * 100).toFixed(1))], itemStyle: { color: "#6b7280", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#9ca3af", formatter: (p:any)=>`${p.value}%` } },
+        { name: "V21", type: "bar", data: [+(((compare.v21.overall.overall_accuracy ?? 0) * 100).toFixed(1)), +(((compare.v21.overall.mean_score ?? 0) * 100).toFixed(1))], itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#d1fae5", formatter: (p:any)=>`${p.value}%` } },
+      ],
+    };
+    const delta: any = {
+      animation: false,
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+      legend: { data: ["Accuracy Δ", "Mean score Δ"], top: 0, textStyle: { color: "#cfcfcf" } },
+      grid: { left: 55, right: 20, top: 36, bottom: 70 },
+      xAxis: { type: "category", data: names, axisLabel: { color: "#bdbdbd", rotate: 28, interval: 0, fontSize: 11 }, axisLine: { lineStyle: { color: "#333" } } },
+      yAxis: { type: "value", axisLabel: { color: "#bdbdbd", formatter: "{value} pts" }, splitLine: { lineStyle: { color: "#222" } } },
+      series: [
+        { name: "Accuracy Δ", type: "bar", data: deltaAcc, itemStyle: { color: (p:any) => p.value >= 0 ? "#3b9eff" : "#ef4444", borderRadius: [4,4,0,0] } },
+        { name: "Mean score Δ", type: "bar", data: deltaScore, itemStyle: { color: (p:any) => p.value >= 0 ? "#22c55e" : "#f97316", borderRadius: [4,4,0,0] } },
+      ],
+    };
+    return { overall, acc: mkBar("Accuracy by domain", acc20, acc21, 100, "%"), score: mkBar("Mean score by domain", score20, score21, 100, "%"), delta };
+  }, [compare]);
 
   const meta = data?.metadata;
   const overall = data?.overall;
@@ -290,7 +340,12 @@ export default function BenchmarksDashboard() {
               </div>
             </div>
 
-            {compare && (
+            <div style={{ display: "flex", gap: 8, margin: "8px 0 16px", flexWrap: "wrap" }}>
+              <button type="button" className="retry-btn" onClick={() => setTab("overview")} style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.12)", background: tab === "overview" ? "#22c55e" : "transparent", color: tab === "overview" ? "#06210f" : "#e5e7eb", fontWeight: 600, cursor: "pointer" }}>Overview</button>
+              <button type="button" className="retry-btn" onClick={() => setTab("compare")} style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.12)", background: tab === "compare" ? "#22c55e" : "transparent", color: tab === "compare" ? "#06210f" : "#e5e7eb", fontWeight: 600, cursor: "pointer" }}>Model vs model</button>
+            </div>
+
+            {tab === "compare" && compare && compareCharts && (
               <>
                 <div className="section-head">
                   <h2>Model vs model</h2>
@@ -326,10 +381,51 @@ export default function BenchmarksDashboard() {
                   </div>
                 </div>
 
+                <div className="bench-charts" style={{ marginBottom: 16 }}>
+                  <div className="chart-card">
+                    <div className="chart-head">
+                      <div className="chart-title">Overall comparison</div>
+                      <div className="chart-sub">full-credit accuracy and mean score</div>
+                    </div>
+                    <div className="bench-chart bench-chart--small">
+                      <EChart option={compareCharts.overall} ariaLabel="V20 vs V21 overall comparison chart" />
+                    </div>
+                  </div>
+                  <div className="chart-card">
+                    <div className="chart-head">
+                      <div className="chart-title">Delta by domain</div>
+                      <div className="chart-sub">positive = V21 better, negative = regression</div>
+                    </div>
+                    <div className="bench-chart bench-chart--small">
+                      <EChart option={compareCharts.delta} ariaLabel="V20 vs V21 domain delta chart" />
+                    </div>
+                  </div>
+                </div>
+
                 <div className="chart-card" style={{ marginBottom: 16 }}>
                   <div className="chart-head">
-                    <div className="chart-title">Domain comparison</div>
-                    <div className="chart-sub">per-domain accuracy and mean score (V20 → V21, delta)</div>
+                    <div className="chart-title">Accuracy by domain (V20 vs V21)</div>
+                    <div className="chart-sub">full-credit accuracy per domain</div>
+                  </div>
+                  <div className="bench-chart bench-chart--domain">
+                    <EChart option={compareCharts.acc} ariaLabel="V20 vs V21 accuracy by domain chart" />
+                  </div>
+                </div>
+
+                <div className="chart-card" style={{ marginBottom: 16 }}>
+                  <div className="chart-head">
+                    <div className="chart-title">Mean score by domain (V20 vs V21)</div>
+                    <div className="chart-sub">includes partial credit</div>
+                  </div>
+                  <div className="bench-chart bench-chart--domain">
+                    <EChart option={compareCharts.score} ariaLabel="V20 vs V21 mean score by domain chart" />
+                  </div>
+                </div>
+
+                <div className="chart-card" style={{ marginBottom: 16 }}>
+                  <div className="chart-head">
+                    <div className="chart-title">Domain comparison (numbers)</div>
+                    <div className="chart-sub">exact values behind the charts</div>
                   </div>
                   <div style={{ overflowX: "auto" }}>
                     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
@@ -451,6 +547,8 @@ export default function BenchmarksDashboard() {
               </>
             )}
 
+            {tab === "overview" && (
+            <>
             <div className="section-head">
               <h2>Charts</h2>
               <span className="sub">
@@ -808,6 +906,8 @@ export default function BenchmarksDashboard() {
                 </div>
               </div>
             </div>
+            </>
+            )}
           </>
         )}
       </main>
