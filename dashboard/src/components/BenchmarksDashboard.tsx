@@ -340,52 +340,91 @@ export default function BenchmarksDashboard() {
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 8, margin: "8px 0 16px", flexWrap: "wrap" }}>
-              <button type="button" className="retry-btn" onClick={() => setTab("overview")} style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.12)", background: tab === "overview" ? "#22c55e" : "transparent", color: tab === "overview" ? "#06210f" : "#e5e7eb", fontWeight: 600, cursor: "pointer" }}>Overview</button>
-              <button type="button" className="retry-btn" onClick={() => setTab("compare")} style={{ padding: "8px 14px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.12)", background: tab === "compare" ? "#22c55e" : "transparent", color: tab === "compare" ? "#06210f" : "#e5e7eb", fontWeight: 600, cursor: "pointer" }}>Model vs model</button>
+            <div className="bench-tabs" role="tablist" aria-label="Benchmark views">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "overview"}
+                className={`bench-tab${tab === "overview" ? " active" : ""}`}
+                onClick={() => setTab("overview")}
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "compare"}
+                className={`bench-tab${tab === "compare" ? " active" : ""}`}
+                onClick={() => setTab("compare")}
+              >
+                Model vs model
+                {compare && <span className="tab-count">{compare.question_deltas.improved_count}↑ / {compare.question_deltas.regressed_count}↓</span>}
+              </button>
             </div>
 
-            {tab === "compare" && compare && compareCharts && (
+            {tab === "compare" && (
               <>
                 <div className="section-head">
                   <h2>Model vs model</h2>
                   <span className="sub">V20 baseline vs V21 targeted SFT — same 100-question benchmark, same prompt/settings</span>
                 </div>
+                {(!compare || !compareCharts) ? (
+                  <div className="empty-card">
+                    <div className="empty-title">Comparison not available</div>
+                    <div className="empty-sub">The V20 vs V21 comparison payload could not be loaded.</div>
+                    <button className="retry-btn" type="button" onClick={load}>Reload</button>
+                  </div>
+                ) : (
+                <>
 
-                <div className="run-card" style={{ marginBottom: 16 }}>
-                  <div className="run-stats" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+                <div className="run-card cmp-section">
+                  <div className="cmp-stats">
                     <div className="cell">
                       <div className="k">overall accuracy</div>
-                      <div className="v">{pct(compare.v20.overall.overall_accuracy)} → {pct(compare.v21.overall.overall_accuracy)}</div>
-                      <div className="s" style={{ color: (compare.v21.overall.overall_accuracy ?? 0) >= (compare.v20.overall.overall_accuracy ?? 0) ? "#22c55e" : "#ef4444" }}>
-                        {(((compare.v21.overall.overall_accuracy ?? 0) - (compare.v20.overall.overall_accuracy ?? 0)) * 100).toFixed(1)} pts
+                      <div className="v">
+                        {pct(compare.v20.overall.overall_accuracy)}<span className="cmp-arrow">→</span>{pct(compare.v21.overall.overall_accuracy)}
                       </div>
+                      {(() => {
+                        const d = ((compare.v21.overall.overall_accuracy ?? 0) - (compare.v20.overall.overall_accuracy ?? 0)) * 100;
+                        return <div className={`s ${d >= 0 ? "cmp-pos" : "cmp-neg"}`}>{d > 0 ? "+" : ""}{d.toFixed(1)} pts</div>;
+                      })()}
                     </div>
                     <div className="cell">
                       <div className="k">mean score</div>
-                      <div className="v">{pct(compare.v20.overall.mean_score)} → {pct(compare.v21.overall.mean_score)}</div>
-                      <div className="s" style={{ color: (compare.v21.overall.mean_score ?? 0) >= (compare.v20.overall.mean_score ?? 0) ? "#22c55e" : "#ef4444" }}>
-                        {(((compare.v21.overall.mean_score ?? 0) - (compare.v20.overall.mean_score ?? 0)) * 100).toFixed(2)} pts
+                      <div className="v">
+                        {pct(compare.v20.overall.mean_score)}<span className="cmp-arrow">→</span>{pct(compare.v21.overall.mean_score)}
                       </div>
+                      {(() => {
+                        const d = ((compare.v21.overall.mean_score ?? 0) - (compare.v20.overall.mean_score ?? 0)) * 100;
+                        return <div className={`s ${d >= 0 ? "cmp-pos" : "cmp-neg"}`}>{d > 0 ? "+" : ""}{d.toFixed(2)} pts</div>;
+                      })()}
                     </div>
                     <div className="cell">
                       <div className="k">correct / partial / incorrect</div>
-                      <div className="v">{compare.v20.overall.correct}/{compare.v20.overall.partial}/{compare.v20.overall.incorrect} → {compare.v21.overall.correct}/{compare.v21.overall.partial}/{compare.v21.overall.incorrect}</div>
-                      <div className="s">V20 → V21</div>
+                      <div className="v">
+                        {compare.v20.overall.correct}/{compare.v20.overall.partial}/{compare.v20.overall.incorrect}
+                        <span className="cmp-arrow">→</span>
+                        {compare.v21.overall.correct}/{compare.v21.overall.partial}/{compare.v21.overall.incorrect}
+                      </div>
+                      <div className="s">V20 → V21 counts per class</div>
                     </div>
                     <div className="cell">
                       <div className="k">question-level changes</div>
-                      <div className="v">{compare.question_deltas.improved_count} improved / {compare.question_deltas.regressed_count} regressed</div>
+                      <div className="v">
+                        <span className="cmp-pos">{compare.question_deltas.improved_count} improved</span>
+                        {" / "}
+                        <span className="cmp-neg">{compare.question_deltas.regressed_count} regressed</span>
+                      </div>
                       <div className="s">{compare.question_deltas.unchanged_count} unchanged</div>
                     </div>
                   </div>
                 </div>
 
-                <div className="bench-charts" style={{ marginBottom: 16 }}>
+                <div className="bench-charts">
                   <div className="chart-card">
                     <div className="chart-head">
                       <div className="chart-title">Overall comparison</div>
-                      <div className="chart-sub">full-credit accuracy and mean score</div>
+                      <div className="chart-sub">full-credit accuracy and mean score, V20 vs V21</div>
                     </div>
                     <div className="bench-chart bench-chart--small">
                       <EChart option={compareCharts.overall} ariaLabel="V20 vs V21 overall comparison chart" />
@@ -402,7 +441,7 @@ export default function BenchmarksDashboard() {
                   </div>
                 </div>
 
-                <div className="chart-card" style={{ marginBottom: 16 }}>
+                <div className="chart-card">
                   <div className="chart-head">
                     <div className="chart-title">Accuracy by domain (V20 vs V21)</div>
                     <div className="chart-sub">full-credit accuracy per domain</div>
@@ -412,7 +451,7 @@ export default function BenchmarksDashboard() {
                   </div>
                 </div>
 
-                <div className="chart-card" style={{ marginBottom: 16 }}>
+                <div className="chart-card">
                   <div className="chart-head">
                     <div className="chart-title">Mean score by domain (V20 vs V21)</div>
                     <div className="chart-sub">includes partial credit</div>
@@ -422,42 +461,41 @@ export default function BenchmarksDashboard() {
                   </div>
                 </div>
 
-                <div className="chart-card" style={{ marginBottom: 16 }}>
-                  <div className="chart-head">
-                    <div className="chart-title">Domain comparison (numbers)</div>
-                    <div className="chart-sub">exact values behind the charts</div>
-                  </div>
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                <div className="log-card">
+                  <div className="cmp-scroll">
+                    <table className="cmp-table">
                       <thead>
-                        <tr style={{ textAlign: "left", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-                          <th style={{ padding: "8px 6px" }}>Domain</th>
-                          <th style={{ padding: "8px 6px" }}>V20 acc</th>
-                          <th style={{ padding: "8px 6px" }}>V21 acc</th>
-                          <th style={{ padding: "8px 6px" }}>Acc Δ</th>
-                          <th style={{ padding: "8px 6px" }}>V20 score</th>
-                          <th style={{ padding: "8px 6px" }}>V21 score</th>
-                          <th style={{ padding: "8px 6px" }}>Score Δ</th>
-                          <th style={{ padding: "8px 6px" }}>C/P/I (V20→V21)</th>
+                        <tr>
+                          <th>Domain</th>
+                          <th className="num">V20 acc</th>
+                          <th className="num">V21 acc</th>
+                          <th className="num">Acc Δ</th>
+                          <th className="num">V20 score</th>
+                          <th className="num">V21 score</th>
+                          <th className="num">Score Δ</th>
+                          <th className="num">C/P/I V20 → V21</th>
                         </tr>
                       </thead>
                       <tbody>
                         {compare.domain_deltas.map((d) => {
-                          const accD = (d.delta_accuracy * 100);
-                          const scoreD = (d.delta_mean_score * 100);
-                          const good = accD > 0 || (accD === 0 && scoreD > 0);
-                          const bad = accD < 0 || (accD === 0 && scoreD < 0);
-                          const color = good ? "#22c55e" : bad ? "#ef4444" : "inherit";
+                          const accD = d.delta_accuracy * 100;
+                          const scoreD = d.delta_mean_score * 100;
+                          const accCls = accD > 0 ? "cmp-pos" : accD < 0 ? "cmp-neg" : "cmp-flat";
+                          const scoreCls = scoreD > 0 ? "cmp-pos" : scoreD < 0 ? "cmp-neg" : "cmp-flat";
                           return (
-                            <tr key={d.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
-                              <td style={{ padding: "8px 6px", fontWeight: 500 }}>{d.name}</td>
-                              <td style={{ padding: "8px 6px" }}>{pct(d.v20.accuracy)}</td>
-                              <td style={{ padding: "8px 6px" }}>{pct(d.v21.accuracy)}</td>
-                              <td style={{ padding: "8px 6px", color, fontWeight: 600 }}>{accD > 0 ? "+" : ""}{accD.toFixed(1)} pts</td>
-                              <td style={{ padding: "8px 6px" }}>{pct(d.v20.mean_score)}</td>
-                              <td style={{ padding: "8px 6px" }}>{pct(d.v21.mean_score)}</td>
-                              <td style={{ padding: "8px 6px", color, fontWeight: 600 }}>{scoreD > 0 ? "+" : ""}{scoreD.toFixed(1)} pts</td>
-                              <td style={{ padding: "8px 6px", opacity: 0.85 }}>{d.v20.correct}/{d.v20.partial}/{d.v20.incorrect} → {d.v21.correct}/{d.v21.partial}/{d.v21.incorrect}</td>
+                            <tr key={d.id}>
+                              <td className="domain">{d.name}</td>
+                              <td className="num">{pct(d.v20.accuracy)}</td>
+                              <td className="num">{pct(d.v21.accuracy)}</td>
+                              <td className={`num ${accCls}`}>{accD > 0 ? "+" : ""}{accD.toFixed(1)} pts</td>
+                              <td className="num">{pct(d.v20.mean_score)}</td>
+                              <td className="num">{pct(d.v21.mean_score)}</td>
+                              <td className={`num ${scoreCls}`}>{scoreD > 0 ? "+" : ""}{scoreD.toFixed(1)} pts</td>
+                              <td className="num">
+                                {d.v20.correct}/{d.v20.partial}/{d.v20.incorrect}
+                                <span className="cmp-arrow">→</span>
+                                {d.v21.correct}/{d.v21.partial}/{d.v21.incorrect}
+                              </td>
                             </tr>
                           );
                         })}
@@ -466,51 +504,51 @@ export default function BenchmarksDashboard() {
                   </div>
                 </div>
 
-                <div className="bench-charts" style={{ marginBottom: 16 }}>
+                <div className="bench-charts">
                   <div className="chart-card">
                     <div className="chart-head">
                       <div className="chart-title">What changed (V21)</div>
                       <div className="chart-sub">why the SFT run differs from V20</div>
                     </div>
-                    <div style={{ padding: "0 4px 8px" }}>
-                      <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, fontSize: 13 }}>
-                        {compare.what_changed.map((t, i) => <li key={i} style={{ marginBottom: 6 }}>{t}</li>)}
-                      </ul>
-                    </div>
+                    <ul className="bench-list">
+                      {compare.what_changed.map((t, i) => <li key={i}>{t}</li>)}
+                    </ul>
                   </div>
                   <div className="chart-card">
                     <div className="chart-head">
                       <div className="chart-title">How to read the comparison</div>
                       <div className="chart-sub">interpretation and caveats</div>
                     </div>
-                    <div style={{ padding: "0 4px 8px" }}>
-                      <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, fontSize: 13 }}>
-                        {compare.how_to_read.map((t, i) => <li key={i} style={{ marginBottom: 6 }}>{t}</li>)}
-                      </ul>
-                    </div>
+                    <ul className="bench-list">
+                      {compare.how_to_read.map((t, i) => <li key={i}>{t}</li>)}
+                    </ul>
                   </div>
                 </div>
 
-                <div className="bench-charts" style={{ marginBottom: 16 }}>
+                <div className="bench-charts">
                   <div className="chart-card">
                     <div className="chart-head">
                       <div className="chart-title">Improved questions ({compare.question_deltas.improved_count})</div>
                       <div className="chart-sub">questions where V21 scored higher than V20</div>
                     </div>
-                    <div style={{ maxHeight: 360, overflow: "auto", fontSize: 12 }}>
-                      <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                        <thead><tr style={{ textAlign: "left", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-                          <th style={{ padding: "6px" }}>ID</th><th style={{ padding: "6px" }}>Domain</th><th style={{ padding: "6px" }}>V20</th><th style={{ padding: "6px" }}>V21</th><th style={{ padding: "6px" }}>Δ</th><th style={{ padding: "6px" }}>Question</th>
-                        </tr></thead>
+                    <div className="cmp-scroll">
+                      <table className="cmp-table">
+                        <thead>
+                          <tr>
+                            <th>ID</th><th>Domain</th>
+                            <th>V20</th><th>V21</th>
+                            <th className="num">Δ</th><th>Question</th>
+                          </tr>
+                        </thead>
                         <tbody>
                           {compare.question_deltas.improved.map((q: any) => (
-                            <tr key={q.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)", verticalAlign: "top" }}>
-                              <td style={{ padding: "6px", whiteSpace: "nowrap" }}>{q.id}</td>
-                              <td style={{ padding: "6px" }}>{q.domain}</td>
-                              <td style={{ padding: "6px" }}>{q.v20.classification} ({q.v20.score})</td>
-                              <td style={{ padding: "6px" }}>{q.v21.classification} ({q.v21.score})</td>
-                              <td style={{ padding: "6px", color: "#22c55e", fontWeight: 600 }}>+{Number(q.delta).toFixed(2)}</td>
-                              <td style={{ padding: "6px" }}>{q.question}</td>
+                            <tr key={q.id}>
+                              <td className="id">{q.id}</td>
+                              <td>{q.domain}</td>
+                              <td>{q.v20.classification} ({q.v20.score})</td>
+                              <td>{q.v21.classification} ({q.v21.score})</td>
+                              <td className="num cmp-pos">+{Number(q.delta).toFixed(2)}</td>
+                              <td className="q">{q.question}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -523,20 +561,24 @@ export default function BenchmarksDashboard() {
                       <div className="chart-title">Regressed questions ({compare.question_deltas.regressed_count})</div>
                       <div className="chart-sub">questions where V21 scored lower than V20</div>
                     </div>
-                    <div style={{ maxHeight: 360, overflow: "auto", fontSize: 12 }}>
-                      <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                        <thead><tr style={{ textAlign: "left", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-                          <th style={{ padding: "6px" }}>ID</th><th style={{ padding: "6px" }}>Domain</th><th style={{ padding: "6px" }}>V20</th><th style={{ padding: "6px" }}>V21</th><th style={{ padding: "6px" }}>Δ</th><th style={{ padding: "6px" }}>Question</th>
-                        </tr></thead>
+                    <div className="cmp-scroll">
+                      <table className="cmp-table">
+                        <thead>
+                          <tr>
+                            <th>ID</th><th>Domain</th>
+                            <th>V20</th><th>V21</th>
+                            <th className="num">Δ</th><th>Question</th>
+                          </tr>
+                        </thead>
                         <tbody>
                           {compare.question_deltas.regressed.map((q: any) => (
-                            <tr key={q.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)", verticalAlign: "top" }}>
-                              <td style={{ padding: "6px", whiteSpace: "nowrap" }}>{q.id}</td>
-                              <td style={{ padding: "6px" }}>{q.domain}</td>
-                              <td style={{ padding: "6px" }}>{q.v20.classification} ({q.v20.score})</td>
-                              <td style={{ padding: "6px" }}>{q.v21.classification} ({q.v21.score})</td>
-                              <td style={{ padding: "6px", color: "#ef4444", fontWeight: 600 }}>{Number(q.delta).toFixed(2)}</td>
-                              <td style={{ padding: "6px" }}>{q.question}</td>
+                            <tr key={q.id}>
+                              <td className="id">{q.id}</td>
+                              <td>{q.domain}</td>
+                              <td>{q.v20.classification} ({q.v20.score})</td>
+                              <td>{q.v21.classification} ({q.v21.score})</td>
+                              <td className="num cmp-neg">{Number(q.delta).toFixed(2)}</td>
+                              <td className="q">{q.question}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -544,6 +586,7 @@ export default function BenchmarksDashboard() {
                     </div>
                   </div>
                 </div>
+                </>)}
               </>
             )}
 
