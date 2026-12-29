@@ -65,10 +65,11 @@ USE_DOC_MASK = False  # False keeps fused causal SDPA fast on T4 SM 7.5
 MIXED_PRECISION = "fp16"  # fp16 for T4
 DOC_BOUNDARY_ID = 50260  # <|end_conversation|>
 
-# Stage 1 continuation: warm-start from V19 pretrain best, add 1B fresh prose
+# Stage 1 continuation: warm-start from V19 pretrain best, add fresh prose
 # tokens at the proven block size 1024 (no context doubling).
-PRETRAIN_CONT_TOKENS = 1_000_000_000
-PRETRAIN_CONT_DATA_TOKENS = 1_050_000_000  # train + val; val is ~2%
+# Target ~2.5B total pretrain tokens: 0.65B base + 1.85B continuation.
+PRETRAIN_CONT_TOKENS = 1_850_000_000
+PRETRAIN_CONT_DATA_TOKENS = 1_900_000_000  # train + val; val is ~2%
 PRETRAIN_CONT_SKIP_DOCS = 370_000  # V19 consumed 364,955 FineWeb-Edu docs; skip past them
 PRETRAIN_CONT_STEPS = math.ceil(PRETRAIN_CONT_TOKENS / T4_TOKENS_PER_STEP)
 PRETRAIN_CONT_LR = 1.5e-4
