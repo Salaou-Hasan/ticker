@@ -19,20 +19,23 @@ from tokenizer import ConversationalTokenizer
 from verify_targeted_sft import verify_example
 
 
-def test_sft_mix_v5_config_shares_and_budget_helpers():
-    assert config.SFT_RECIPE == "sft_mix_v5"
-    assert config.ULTRACHAT_TOKEN_BUDGET == 30_000_000
+def test_sft_mix_v6_config_shares_and_budget_helpers():
+    assert config.SFT_RECIPE == "sft_mix_v6"
+    assert config.ULTRACHAT_TOKEN_BUDGET == 45_000_000
     names = tuple(name for name, _share, _limit in config.TARGETED_SFT_SOURCES)
     assert set(names) == set(targeted.CATEGORIES)
     assert len(names) == len(targeted.CATEGORIES)
-    total_share = sum(share for _n, share, _l in config.TARGETED_SFT_SOURCES) + config.SFT_BROAD_CHAT_SHARE
+    targeted_share = sum(share for _n, share, _l in config.TARGETED_SFT_SOURCES)
+    assert abs(targeted_share - 0.77) < 1e-9
+    total_share = targeted_share + config.SFT_BROAD_CHAT_SHARE
     assert abs(total_share - 1.0) < 1e-9
+    assert config.SFT_BROAD_CHAT_SHARE == 0.23
     assert config.TARGETED_SFT_MAX_REPEAT == 8
 
     budget = data_prep._targeted_budget(
         40_000_000, config.TARGETED_SFT_SOURCES, config.SFT_BROAD_CHAT_SHARE
     )
-    assert abs(budget - 40_000_000 * 0.74 / 0.26) < 1e-3
+    assert abs(budget - 40_000_000 * 0.77 / 0.23) < 1e-3
     assert data_prep._targeted_repeat_count(1_000_000, 4_000_000, 8) == 4
     assert data_prep._targeted_repeat_count(100_000, 4_000_000, 8) == 8
     assert data_prep._targeted_repeat_count(10_000_000, 1_000_000, 8) == 1

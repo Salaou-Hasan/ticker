@@ -14,9 +14,9 @@ def pad_vocab_size(n: int, multiple: int = 64) -> int:
 
 
 # Versioning
-MODEL_VERSION = "V21"
+MODEL_VERSION = "V22"
 MODEL_NAME = f"Ticker_{MODEL_VERSION}"
-# Continuation pretrain warm-start (V20 path); SFT-only V21 run uses V20 pretrain best.
+# Continuation pretrain warm-start (V20 path); V22 SFT-only rebalanced run uses V20 pretrain base.
 PRETRAIN_INIT_FILE = "Ticker_V19_best_pretrain.pt"
 SFT_INIT_FILE = "Ticker_V20_pretrain_best.pt"
 
@@ -86,33 +86,34 @@ WARMUP_STEPS = PRETRAIN_512_WARMUP_STEPS
 MAX_STEPS = PRETRAIN_512_STEPS + PRETRAIN_1024_STEPS
 
 # Stage 2: Supervised fine-tuning (multi-turn chat, assistant_only loss)
-# Expanded data mix + 2x token budget vs V19, with prose replay to prevent
-# forgetting the prose ability learned during pretraining.
-SFT_RECIPE = "sft_mix_v5"
+# V22: 1.5x V21 token budget, rebalanced to lift weak domains (RC, summarization,
+# instruction/constraint following) while preserving V21 gains.
+SFT_RECIPE = "sft_mix_v6"
 ULTRACHAT_EXAMPLES = 250_000
-ULTRACHAT_TOKEN_BUDGET = 30_000_000
+ULTRACHAT_TOKEN_BUDGET = 45_000_000
 SFT_MAX_CONV_TOKENS = 1280
 SFT_CURATED_REPEATS = 200
-# Targeted verified SFT mix (sft_mix_v5): category, share of cache, unique generation cap.
+# Targeted verified SFT mix (sft_mix_v6): category, share of cache, unique generation cap.
+# Shares sum to 0.77 targeted + 0.23 broad chat = 1.0.
 TARGETED_SFT_SOURCES = (
-    ("instruction_following", 0.15, 60_000),
-    ("coding_programming", 0.15, 50_000),
-    ("mathematics", 0.10, 40_000),
-    ("logical_reasoning", 0.08, 30_000),
-    ("scientific_reasoning", 0.08, 40_000),
+    ("reading_comprehension", 0.10, 24_000),
+    ("instruction_following", 0.14, 80_000),
+    ("summarization", 0.08, 24_000),
+    ("mathematics", 0.08, 50_000),
+    ("logical_reasoning", 0.08, 40_000),
+    ("coding_programming", 0.10, 50_000),
+    ("scientific_reasoning", 0.06, 40_000),
+    ("uncertainty_hallucination", 0.05, 20_000),
     ("general_knowledge", 0.04, 30_000),
-    ("summarization", 0.04, 10_000),
-    ("uncertainty_hallucination", 0.04, 15_000),
-    ("multi_turn_memory", 0.04, 12_000),
-    ("reading_comprehension", 0.02, 8_000),
+    ("multi_turn_memory", 0.04, 16_000),
 )
-SFT_BROAD_CHAT_SHARE = 0.26
+SFT_BROAD_CHAT_SHARE = 0.23
 TARGETED_SFT_MAX_REPEAT = 8
 SFT_LEARNING_RATE = 1e-4
 SFT_MIN_LR = 1e-5
-SFT_WARMUP_STEPS = 100
+SFT_WARMUP_STEPS = 150
 SFT_BASE_TOKENS = 1200 * T4_TOKENS_PER_STEP
-SFT_TARGET_MULTIPLIER = 2
+SFT_TARGET_MULTIPLIER = 3
 SFT_TARGET_TOKENS = SFT_TARGET_MULTIPLIER * SFT_BASE_TOKENS
 SFT_MAX_STEPS = math.ceil(SFT_TARGET_TOKENS / T4_TOKENS_PER_STEP)
 SFT_EVAL_INTERVAL = 200

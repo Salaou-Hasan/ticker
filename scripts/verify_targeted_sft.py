@@ -110,12 +110,17 @@ def verify_multi_turn_memory(conv, meta):
 
 
 def verify_reading_comprehension(conv, meta):
-    expected = str(meta.get("expected", "")).strip().lower()
     prompt = conv[0]["content"]
     ans = conv[-1]["content"].lower()
+    if not prompt.startswith("Read the passage and answer the question."):
+        return False
+    if meta.get("expected_behavior") == "not_stated":
+        must = meta.get("must_include") or []
+        return bool(must) and all(str(x).lower() in ans for x in must)
+    expected = str(meta.get("expected", "")).strip().lower()
     if not expected or expected not in prompt.lower() or expected not in ans:
         return False
-    return prompt.startswith("Read the passage and answer the question.")
+    return True
 
 
 VERIFIERS = {

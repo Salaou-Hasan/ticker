@@ -1677,12 +1677,43 @@ def _iter_summarization(seed, limit):
             continue
         if metrics["compression_ratio"] > 0.55 or metrics["copy_fraction"] > 0.45:
             continue
-        sentence_limit = rng.choice([2, 2, 3])
-        prompt = rng.choice([
-            f"Summarize the following passage in at most {sentence_limit} sentences:\n\n{passage}",
-            f"Write a concise summary of this passage using no more than {sentence_limit} sentences:\n\n{passage}",
-            f"Read the passage and give a brief summary of {sentence_limit} sentences or fewer:\n\n{passage}",
-        ])
+        wc = len(summary.split())
+        mode = rng.choice(["sentences", "sentences", "one_sentence", "word_limit"])
+        if mode == "one_sentence":
+            # Keep only the first sentence when it is already a good short summary.
+            first = summary.split(". ")[0].strip()
+            if not first.endswith("."):
+                first = first + "."
+            first_metrics = summary_metrics(passage, first)
+            if first_metrics["sentence_count"] != 1 or first_metrics["word_count"] < 8:
+                continue
+            if first_metrics["compression_ratio"] > 0.65 or first_metrics["copy_fraction"] > 0.55:
+                continue
+            summary = first
+            metrics = first_metrics
+            prompt = rng.choice([
+                f"Summarize the following passage in one sentence.\n\n{passage}",
+                f"Write a one-sentence summary of this passage.\n\n{passage}",
+                f"Give a brief one-sentence summary of the passage below.\n\n{passage}",
+            ])
+            sentence_limit = 1
+        elif mode == "word_limit":
+            # Use a tight but satisfiable word limit.
+            word_limit = max(18, ((wc + 4) // 5) * 5)
+            if wc > word_limit:
+                continue
+            prompt = rng.choice([
+                f"Summarize the following passage in {word_limit} words or fewer.\n\n{passage}",
+                f"Write a summary of this passage in no more than {word_limit} words.\n\n{passage}",
+            ])
+            sentence_limit = 2
+        else:
+            sentence_limit = rng.choice([2, 2, 3])
+            prompt = rng.choice([
+                f"Summarize the following passage in at most {sentence_limit} sentences.\n\n{passage}",
+                f"Write a concise summary of this passage using no more than {sentence_limit} sentences.\n\n{passage}",
+                f"Read the passage and give a brief summary of {sentence_limit} sentences or fewer:\n\n{passage}",
+            ])
         yield _conv(prompt, summary), {
             "verifier": "summary_metrics",
             "metrics": metrics,
@@ -2070,11 +2101,12 @@ _READ_SKILLS = ["passing", "dribbling", "shooting", "blocking", "serving", "catc
 
 
 def _reading_candidate(rng):
-    kind = rng.randrange(5)
+    kind = rng.randrange(7)
     name = rng.choice(_READ_NAMES)
     city = rng.choice(_READ_CITIES)
     day, day2 = rng.sample(_READ_DAYS, 2)
     time = rng.choice(["9 am", "10 am", "11 am", "1 pm", "2 pm", "3 pm", "4 pm", "6 pm"])
+    qstyle = rng.choice(["short", "short", "sentence"])  # bias toward concise grounded answers
     if kind == 0:
         event, venue, item, indoor = rng.choice(_READ_EVENTS), rng.choice(_READ_VENUES), rng.choice(_READ_ITEMS), rng.choice(_READ_VENUES)
         passage = (f"Read the passage and answer the question.\n\n"
@@ -2135,7 +2167,7 @@ def _reading_candidate(rng):
             ("What skill did the team practice?", skill, f"The team practiced {skill}."),
         ])
         passage_check = passage
-    else:
+    elif kind == 4:
         topic, venue, mins = rng.choice(_READ_TOPICS), rng.choice(_READ_VENUES), rng.randrange(10, 45)
         passage = (f"Read the passage and answer the question.\n\n"
                    f"A community meeting about the {topic} will be held at the {venue} in {city} on {day} at {time}. "
@@ -2148,10 +2180,47 @@ def _reading_candidate(rng):
             ("What topic is the community meeting about?", topic, f"It is about the {topic}."),
         ])
         passage_check = passage
+    elif kind == 5:
+        # "not stated" / abstention from passage evidence
+        event, venue, item = rng.choice(_READ_EVENTS), rng.choice(_READ_VENUES), rng.choice(_READ_ITEMS)
+        passage = (f"Read the passage and answer the question.\n\n"
+                   f"{name} organized a {event} at the {venue} in {city} on {day}. "
+                   f"The event begins at {time}, and visitors should bring a {item}.")
+        q, ans = rng.choice([
+            (f"How much does it cost to attend the {event}?", "The passage does not say how much it costs to attend."),
+            (f"How many people attended the {event}?", "The passage does not say how many people attended."),
+            (f"Who sponsored the {event}?", "The passage does not state who sponsored the event."),
+            (f"What is the weather forecast for {day}?", "The passage does not mention the weather forecast."),
+        ])
+        prompt = passage + "\n\n" + q
+        return _conv(prompt, ans), {"verifier": "grounded_qa", "expected_behavior": "not_stated", "must_include": ["does not"]}
+    else:
+        # short-answer extraction: answer with the exact value from the passage
+        n = rng.randrange(5, 40)
+        plant, place, freq, marker = rng.choice(_READ_PLANTS), rng.choice(_READ_VENUES), rng.choice(["morning", "evening", "two days", "three days"]), rng.choice(["wooden sign", "blue flag", "small label", "white stake"])
+        passage = (f"Read the passage and answer the question.\n\n"
+                   f"{name} planted {n} {plant} along the {place} in {city} on {day}. "
+                   f"Volunteers watered them every {freq} and placed a {marker} beside each row. "
+                   f"The garden will open to visitors on {day2}.")
+        q, expected = rng.choice([
+            (f"Answer with only the number.\n\nHow many {plant} did {name} plant?", str(n)),
+            ("Answer with only the day.\n\nWhen will the garden open to visitors?", day2),
+            ("Answer with only the name.\n\nWho planted the " + plant + "?", name),
+            ("Answer with only the place.\n\nWhere were the " + plant + " planted?", place),
+        ])
+        ans = expected
+        passage_check = passage
+        prompt = passage_check + "\n\n" + q
+        return _conv(prompt, ans), {"verifier": "grounded_qa", "expected": expected}
+
     if expected.lower() not in passage_check.lower():
         return None
     if expected.lower() not in ans.lower():
         return None
+    # Prefer short grounded answers some of the time to train constraint obedience.
+    if qstyle == "short":
+        ans = expected
+        q = q + "\n\nAnswer with the exact value from the passage."
     prompt = passage_check + "\n\n" + q
     return _conv(prompt, ans), {"verifier": "grounded_qa", "expected": expected}
 

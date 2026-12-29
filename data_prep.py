@@ -561,7 +561,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
     except Exception as e:
         print("ultrachat skipped:", e, flush=True)
 
-    # --- Targeted verified sources (sft_mix_v5) ---
+    # --- Targeted verified sources (sft_mix_v6) ---
     broad_tokens = stats["train_tokens"] + stats["val_tokens"]
     targeted_shares = sum(share for _, share, _ in cfg.TARGETED_SFT_SOURCES)
     targeted_budget = _targeted_budget(broad_tokens, cfg.TARGETED_SFT_SOURCES, cfg.SFT_BROAD_CHAT_SHARE)
