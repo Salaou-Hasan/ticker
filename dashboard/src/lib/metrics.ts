@@ -263,6 +263,41 @@ export async function fetchBenchmarks(signal?: AbortSignal): Promise<BenchmarkSu
   }
 }
 
+export type BenchmarkCompare = {
+  version?: number;
+  generated_at?: string | null;
+  v20: { label: string; checkpoint: string; model_version: string; overall: BenchmarkSummary["overall"]; domains: BenchmarkDomain[] };
+  v21: { label: string; checkpoint: string; model_version: string; overall: BenchmarkSummary["overall"]; domains: BenchmarkDomain[] };
+  domain_deltas: Array<{
+    id: string; name: string;
+    v20: { accuracy: number | null; mean_score: number | null; correct: number; partial: number; incorrect: number };
+    v21: { accuracy: number | null; mean_score: number | null; correct: number; partial: number; incorrect: number };
+    delta_accuracy: number; delta_mean_score: number;
+  }>;
+  question_deltas: {
+    improved: Array<{ id: string; domain: string; difficulty: string; question: string; delta: number; v20: any; v21: any }>;
+    regressed: Array<{ id: string; domain: string; difficulty: string; question: string; delta: number; v20: any; v21: any }>;
+    unchanged_count: number; improved_count: number; regressed_count: number;
+  };
+  what_changed: string[];
+  how_to_read: string[];
+};
+
+export async function fetchBenchmarkCompare(signal?: AbortSignal): Promise<BenchmarkCompare | null> {
+  const tryUrls = ["/api/benchmarks/compare", "/benchmarks_compare.json"];
+  for (const url of tryUrls) {
+    try {
+      const res = await fetch(url, { cache: "no-store", signal });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data && data.v20 && data.v21) return data as BenchmarkCompare;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+    }
+  }
+  return null;
+}
+
 export async function fetchHistory(
   runId?: string,
   signal?: AbortSignal

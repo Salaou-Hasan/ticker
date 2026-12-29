@@ -166,11 +166,14 @@ def main():
     elif resume_status == "incompatible" and is_main:
         print(f"[{stage}] latest checkpoint incompatible with this stage; starting from init", flush=True)
 
-    if not resumed and CFG.get("init_from") and os.path.exists(CFG["init_from"]):
+    if not resumed and CFG.get("init_from"):
         # Warm-start (continuation pretrain or SFT): load weights only, fresh optimizer/step.
-        raw.load_state_dict(load_init_weights(CFG["init_from"]))
+        init_from = CFG["init_from"]
+        if not os.path.exists(init_from):
+            raise FileNotFoundError(f"[{stage}] init_from checkpoint not found: {init_from}")
+        raw.load_state_dict(load_init_weights(init_from))
         if is_main:
-            print(f"[{stage}] initialized weights from {CFG['init_from']}", flush=True)
+            print(f"[{stage}] initialized weights from {init_from}", flush=True)
 
     train_model = raw
     if CFG.get("compile", False):

@@ -312,13 +312,28 @@ def _handle_live_run(line):
 def _handle_live_status(s):
     if not isinstance(s, dict):
         return
+    new_session = False
     with state_lock:
         cur_stage = state["meta"].get("stage")
         s_stage = s.get("stage")
         if cur_stage and s_stage and _stage_rank(s_stage) < _stage_rank(cur_stage):
             return  # replayed earlier stage
-        if s.get("run_id") and not state.get("run_id"):
-            state["run_id"] = s["run_id"]
+        incoming_rid = s.get("run_id")
+        cur_rid = state.get("run_id") or state["meta"].get("run_id")
+        if incoming_rid and incoming_rid != cur_rid:
+            new_session = True
+            was_done = state.get("status") == "done" and bool(state["history"])
+        else:
+            was_done = False
+    if new_session and was_done:
+        archive_current()
+    with state_lock:
+        if new_session:
+            _reset_live_state({}, status=s.get("status", "preparing"))
+            cur_stage = None
+        incoming_rid = s.get("run_id")
+        if incoming_rid:
+            state["run_id"] = incoming_rid
         meta = dict(state["meta"])
         if s.get("model"):
             meta["model"] = s["model"]
@@ -326,11 +341,11 @@ def _handle_live_status(s):
             meta["model_version"] = s["model_version"]
         if state.get("run_id"):
             meta["run_id"] = state["run_id"]
-        if state["history"]:
+        if state["history"] and not new_session:
             # Never wipe live history for a replayed "preparing" line.
             state["meta"] = meta
             return
-        if s_stage and (not cur_stage or _stage_rank(s_stage) >= _stage_rank(cur_stage)):
+        if s_stage and (not cur_stage or _stage_rank(s_stage) >= _stage_rank(cur_stage) or new_session):
             meta["stage"] = s_stage
         meta.setdefault("model", "Ticker")
         state["meta"] = meta

@@ -1,0 +1,1775 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-29T18:26:33+00:00",
+  "v20": {
+    "label": "V20 (sft_mix_v4, 180M UltraChat)",
+    "checkpoint": "Ticker_V20_best.pt",
+    "model_version": "V20",
+    "stage": "sft",
+    "overall": {
+      "total_questions": 100,
+      "evaluated": 100,
+      "infrastructure_failures": 0,
+      "all_questions_evaluated": true,
+      "correct": 20,
+      "partial": 27,
+      "incorrect": 53,
+      "overall_accuracy": 0.2,
+      "mean_score": 0.3649,
+      "overall_score_pct": 36.49,
+      "exact_match": {
+        "count": 33,
+        "evaluated": 33,
+        "correct": 11,
+        "accuracy": 0.3333,
+        "mean_score": 0.3333
+      },
+      "deterministic": {
+        "count": 61,
+        "evaluated": 61,
+        "correct": 13,
+        "accuracy": 0.2131,
+        "mean_score": 0.3019
+      },
+      "rubric": {
+        "count": 39,
+        "evaluated": 39,
+        "correct": 7,
+        "accuracy": 0.1795,
+        "mean_score": 0.4635
+      },
+      "exact_match_accuracy": 0.3333,
+      "deterministic_accuracy": 0.2131,
+      "rubric_average_score": 0.4635,
+      "avg_latency_s": 1.1038,
+      "p50_latency_s": 0.3486,
+      "p95_latency_s": 6.3637,
+      "avg_tokens_per_sec": 65.75,
+      "tokens_per_sec": 67.74,
+      "avg_generated_tokens": 74.77,
+      "total_generated_tokens": 7477,
+      "total_generation_seconds": 110.385,
+      "total_evaluation_seconds": 111.102
+    },
+    "domains": [
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 4,
+        "partial": 0,
+        "incorrect": 6,
+        "infrastructure_failures": 0,
+        "accuracy": 0.4,
+        "mean_score": 0.4,
+        "avg_latency_s": 1.066,
+        "avg_generated_tokens": 69.3,
+        "avg_tokens_per_sec": 60.23,
+        "id": "general_knowledge",
+        "name": "General knowledge",
+        "scoring_methods": [
+          "concept_match",
+          "exact_match"
+        ],
+        "scoring_types": [
+          "deterministic concept/keyword match",
+          "exact-match answer check"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 1,
+        "partial": 0,
+        "incorrect": 9,
+        "infrastructure_failures": 0,
+        "accuracy": 0.1,
+        "mean_score": 0.1,
+        "avg_latency_s": 0.2038,
+        "avg_generated_tokens": 12.1,
+        "avg_tokens_per_sec": 59.08,
+        "id": "mathematics",
+        "name": "Mathematics",
+        "scoring_methods": [
+          "exact_match"
+        ],
+        "scoring_types": [
+          "exact-match answer check"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 2,
+        "partial": 0,
+        "incorrect": 8,
+        "infrastructure_failures": 0,
+        "accuracy": 0.2,
+        "mean_score": 0.2,
+        "avg_latency_s": 0.163,
+        "avg_generated_tokens": 10.4,
+        "avg_tokens_per_sec": 63.09,
+        "id": "logical_reasoning",
+        "name": "Logical reasoning",
+        "scoring_methods": [
+          "exact_match"
+        ],
+        "scoring_types": [
+          "exact-match answer check"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 6,
+        "partial": 3,
+        "incorrect": 1,
+        "infrastructure_failures": 0,
+        "accuracy": 0.6,
+        "mean_score": 0.75,
+        "avg_latency_s": 0.2835,
+        "avg_generated_tokens": 20.8,
+        "avg_tokens_per_sec": 72.71,
+        "id": "reading_comprehension",
+        "name": "Reading comprehension",
+        "scoring_methods": [
+          "concept_match",
+          "exact_match"
+        ],
+        "scoring_types": [
+          "deterministic concept/keyword match",
+          "exact-match answer check"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 0,
+        "partial": 4,
+        "incorrect": 6,
+        "infrastructure_failures": 0,
+        "accuracy": 0.0,
+        "mean_score": 0.1917,
+        "avg_latency_s": 1.8864,
+        "avg_generated_tokens": 150.3,
+        "avg_tokens_per_sec": 77.65,
+        "id": "instruction_following",
+        "name": "Instruction following",
+        "scoring_methods": [
+          "instruction_constraints"
+        ],
+        "scoring_types": [
+          "deterministic constraint checks"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 3,
+        "partial": 2,
+        "incorrect": 5,
+        "infrastructure_failures": 0,
+        "accuracy": 0.3,
+        "mean_score": 0.625,
+        "avg_latency_s": 1.2852,
+        "avg_generated_tokens": 101.3,
+        "avg_tokens_per_sec": 77.73,
+        "id": "conversational_ability",
+        "name": "Conversational ability",
+        "scoring_methods": [
+          "conversation_rubric"
+        ],
+        "scoring_types": [
+          "deterministic 4-part rubric"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 0,
+        "partial": 5,
+        "incorrect": 5,
+        "infrastructure_failures": 0,
+        "accuracy": 0.0,
+        "mean_score": 0.2,
+        "avg_latency_s": 4.1297,
+        "avg_generated_tokens": 263.7,
+        "avg_tokens_per_sec": 65.66,
+        "id": "coding_programming",
+        "name": "Coding and programming",
+        "scoring_methods": [
+          "code_tests"
+        ],
+        "scoring_types": [
+          "unit tests in restricted subprocess"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 1,
+        "partial": 3,
+        "incorrect": 6,
+        "infrastructure_failures": 0,
+        "accuracy": 0.1,
+        "mean_score": 0.17,
+        "avg_latency_s": 0.4457,
+        "avg_generated_tokens": 27.4,
+        "avg_tokens_per_sec": 61.73,
+        "id": "scientific_reasoning",
+        "name": "Scientific reasoning",
+        "scoring_methods": [
+          "scientific_rubric"
+        ],
+        "scoring_types": [
+          "deterministic fact/reasoning rubric"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 1,
+        "partial": 9,
+        "incorrect": 0,
+        "infrastructure_failures": 0,
+        "accuracy": 0.1,
+        "mean_score": 0.7625,
+        "avg_latency_s": 1.1415,
+        "avg_generated_tokens": 66.9,
+        "avg_tokens_per_sec": 59.01,
+        "id": "summarization",
+        "name": "Summarization",
+        "scoring_methods": [
+          "summary_rubric"
+        ],
+        "scoring_types": [
+          "deterministic coverage/consistency/conciseness rubric"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 2,
+        "partial": 1,
+        "incorrect": 7,
+        "infrastructure_failures": 0,
+        "accuracy": 0.2,
+        "mean_score": 0.25,
+        "avg_latency_s": 0.4336,
+        "avg_generated_tokens": 25.5,
+        "avg_tokens_per_sec": 60.63,
+        "id": "uncertainty_hallucination",
+        "name": "Uncertainty and hallucination resistance",
+        "scoring_methods": [
+          "exact_match",
+          "uncertainty_rubric"
+        ],
+        "scoring_types": [
+          "exact-match answer check",
+          "deterministic uncertainty/false-premise rubric"
+        ]
+      }
+    ]
+  },
+  "v21": {
+    "label": "V21 (sft_mix_v5, targeted verified mix)",
+    "checkpoint": "Ticker_V21_best.pt",
+    "model_version": "V21",
+    "stage": "sft",
+    "overall": {
+      "total_questions": 100,
+      "evaluated": 100,
+      "infrastructure_failures": 0,
+      "all_questions_evaluated": true,
+      "correct": 40,
+      "partial": 24,
+      "incorrect": 36,
+      "overall_accuracy": 0.4,
+      "mean_score": 0.5417,
+      "overall_score_pct": 54.17,
+      "exact_match": {
+        "count": 33,
+        "evaluated": 33,
+        "correct": 14,
+        "accuracy": 0.4242,
+        "mean_score": 0.4242
+      },
+      "deterministic": {
+        "count": 61,
+        "evaluated": 61,
+        "correct": 24,
+        "accuracy": 0.3934,
+        "mean_score": 0.4973
+      },
+      "rubric": {
+        "count": 39,
+        "evaluated": 39,
+        "correct": 16,
+        "accuracy": 0.4103,
+        "mean_score": 0.6111
+      },
+      "exact_match_accuracy": 0.4242,
+      "deterministic_accuracy": 0.3934,
+      "rubric_average_score": 0.6111,
+      "avg_latency_s": 3.5409,
+      "p50_latency_s": 1.5827,
+      "p95_latency_s": 11.4379,
+      "avg_tokens_per_sec": 14.81,
+      "tokens_per_sec": 15.41,
+      "avg_generated_tokens": 54.57,
+      "total_generated_tokens": 5457,
+      "total_generation_seconds": 354.095,
+      "total_evaluation_seconds": 355.735
+    },
+    "domains": [
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 6,
+        "partial": 1,
+        "incorrect": 3,
+        "infrastructure_failures": 0,
+        "accuracy": 0.6,
+        "mean_score": 0.65,
+        "avg_latency_s": 2.524,
+        "avg_generated_tokens": 36.0,
+        "avg_tokens_per_sec": 13.88,
+        "id": "general_knowledge",
+        "name": "General knowledge",
+        "scoring_methods": [
+          "concept_match",
+          "exact_match"
+        ],
+        "scoring_types": [
+          "deterministic concept/keyword match",
+          "exact-match answer check"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 3,
+        "partial": 0,
+        "incorrect": 7,
+        "infrastructure_failures": 0,
+        "accuracy": 0.3,
+        "mean_score": 0.3,
+        "avg_latency_s": 1.0129,
+        "avg_generated_tokens": 14.9,
+        "avg_tokens_per_sec": 14.52,
+        "id": "mathematics",
+        "name": "Mathematics",
+        "scoring_methods": [
+          "exact_match"
+        ],
+        "scoring_types": [
+          "exact-match answer check"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 3,
+        "partial": 0,
+        "incorrect": 7,
+        "infrastructure_failures": 0,
+        "accuracy": 0.3,
+        "mean_score": 0.3,
+        "avg_latency_s": 1.6983,
+        "avg_generated_tokens": 25.4,
+        "avg_tokens_per_sec": 13.85,
+        "id": "logical_reasoning",
+        "name": "Logical reasoning",
+        "scoring_methods": [
+          "exact_match"
+        ],
+        "scoring_types": [
+          "exact-match answer check"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 3,
+        "partial": 4,
+        "incorrect": 3,
+        "infrastructure_failures": 0,
+        "accuracy": 0.3,
+        "mean_score": 0.5,
+        "avg_latency_s": 1.267,
+        "avg_generated_tokens": 18.9,
+        "avg_tokens_per_sec": 14.79,
+        "id": "reading_comprehension",
+        "name": "Reading comprehension",
+        "scoring_methods": [
+          "concept_match",
+          "exact_match"
+        ],
+        "scoring_types": [
+          "deterministic concept/keyword match",
+          "exact-match answer check"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 2,
+        "partial": 5,
+        "incorrect": 3,
+        "infrastructure_failures": 0,
+        "accuracy": 0.2,
+        "mean_score": 0.4583,
+        "avg_latency_s": 7.8448,
+        "avg_generated_tokens": 122.4,
+        "avg_tokens_per_sec": 14.89,
+        "id": "instruction_following",
+        "name": "Instruction following",
+        "scoring_methods": [
+          "instruction_constraints"
+        ],
+        "scoring_types": [
+          "deterministic constraint checks"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 6,
+        "partial": 0,
+        "incorrect": 4,
+        "infrastructure_failures": 0,
+        "accuracy": 0.6,
+        "mean_score": 0.7,
+        "avg_latency_s": 5.1286,
+        "avg_generated_tokens": 79.6,
+        "avg_tokens_per_sec": 14.94,
+        "id": "conversational_ability",
+        "name": "Conversational ability",
+        "scoring_methods": [
+          "conversation_rubric"
+        ],
+        "scoring_types": [
+          "deterministic 4-part rubric"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 6,
+        "partial": 3,
+        "incorrect": 1,
+        "infrastructure_failures": 0,
+        "accuracy": 0.6,
+        "mean_score": 0.725,
+        "avg_latency_s": 4.2198,
+        "avg_generated_tokens": 67.5,
+        "avg_tokens_per_sec": 15.83,
+        "id": "coding_programming",
+        "name": "Coding and programming",
+        "scoring_methods": [
+          "code_tests"
+        ],
+        "scoring_types": [
+          "unit tests in restricted subprocess"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 5,
+        "partial": 1,
+        "incorrect": 4,
+        "infrastructure_failures": 0,
+        "accuracy": 0.5,
+        "mean_score": 0.5,
+        "avg_latency_s": 3.1672,
+        "avg_generated_tokens": 48.3,
+        "avg_tokens_per_sec": 15.07,
+        "id": "scientific_reasoning",
+        "name": "Scientific reasoning",
+        "scoring_methods": [
+          "scientific_rubric"
+        ],
+        "scoring_types": [
+          "deterministic fact/reasoning rubric"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 1,
+        "partial": 9,
+        "incorrect": 0,
+        "infrastructure_failures": 0,
+        "accuracy": 0.1,
+        "mean_score": 0.7333,
+        "avg_latency_s": 3.8061,
+        "avg_generated_tokens": 59.0,
+        "avg_tokens_per_sec": 15.41,
+        "id": "summarization",
+        "name": "Summarization",
+        "scoring_methods": [
+          "summary_rubric"
+        ],
+        "scoring_types": [
+          "deterministic coverage/consistency/conciseness rubric"
+        ]
+      },
+      {
+        "count": 10,
+        "evaluated": 10,
+        "correct": 5,
+        "partial": 1,
+        "incorrect": 4,
+        "infrastructure_failures": 0,
+        "accuracy": 0.5,
+        "mean_score": 0.55,
+        "avg_latency_s": 4.7408,
+        "avg_generated_tokens": 73.7,
+        "avg_tokens_per_sec": 14.92,
+        "id": "uncertainty_hallucination",
+        "name": "Uncertainty and hallucination resistance",
+        "scoring_methods": [
+          "exact_match",
+          "uncertainty_rubric"
+        ],
+        "scoring_types": [
+          "exact-match answer check",
+          "deterministic uncertainty/false-premise rubric"
+        ]
+      }
+    ]
+  },
+  "domain_deltas": [
+    {
+      "id": "general_knowledge",
+      "name": "General knowledge",
+      "v20": {
+        "accuracy": 0.4,
+        "mean_score": 0.4,
+        "correct": 4,
+        "partial": 0,
+        "incorrect": 6
+      },
+      "v21": {
+        "accuracy": 0.6,
+        "mean_score": 0.65,
+        "correct": 6,
+        "partial": 1,
+        "incorrect": 3
+      },
+      "delta_accuracy": 0.2,
+      "delta_mean_score": 0.25
+    },
+    {
+      "id": "mathematics",
+      "name": "Mathematics",
+      "v20": {
+        "accuracy": 0.1,
+        "mean_score": 0.1,
+        "correct": 1,
+        "partial": 0,
+        "incorrect": 9
+      },
+      "v21": {
+        "accuracy": 0.3,
+        "mean_score": 0.3,
+        "correct": 3,
+        "partial": 0,
+        "incorrect": 7
+      },
+      "delta_accuracy": 0.2,
+      "delta_mean_score": 0.2
+    },
+    {
+      "id": "logical_reasoning",
+      "name": "Logical reasoning",
+      "v20": {
+        "accuracy": 0.2,
+        "mean_score": 0.2,
+        "correct": 2,
+        "partial": 0,
+        "incorrect": 8
+      },
+      "v21": {
+        "accuracy": 0.3,
+        "mean_score": 0.3,
+        "correct": 3,
+        "partial": 0,
+        "incorrect": 7
+      },
+      "delta_accuracy": 0.1,
+      "delta_mean_score": 0.1
+    },
+    {
+      "id": "reading_comprehension",
+      "name": "Reading comprehension",
+      "v20": {
+        "accuracy": 0.6,
+        "mean_score": 0.75,
+        "correct": 6,
+        "partial": 3,
+        "incorrect": 1
+      },
+      "v21": {
+        "accuracy": 0.3,
+        "mean_score": 0.5,
+        "correct": 3,
+        "partial": 4,
+        "incorrect": 3
+      },
+      "delta_accuracy": -0.3,
+      "delta_mean_score": -0.25
+    },
+    {
+      "id": "instruction_following",
+      "name": "Instruction following",
+      "v20": {
+        "accuracy": 0.0,
+        "mean_score": 0.1917,
+        "correct": 0,
+        "partial": 4,
+        "incorrect": 6
+      },
+      "v21": {
+        "accuracy": 0.2,
+        "mean_score": 0.4583,
+        "correct": 2,
+        "partial": 5,
+        "incorrect": 3
+      },
+      "delta_accuracy": 0.2,
+      "delta_mean_score": 0.2666
+    },
+    {
+      "id": "conversational_ability",
+      "name": "Conversational ability",
+      "v20": {
+        "accuracy": 0.3,
+        "mean_score": 0.625,
+        "correct": 3,
+        "partial": 2,
+        "incorrect": 5
+      },
+      "v21": {
+        "accuracy": 0.6,
+        "mean_score": 0.7,
+        "correct": 6,
+        "partial": 0,
+        "incorrect": 4
+      },
+      "delta_accuracy": 0.3,
+      "delta_mean_score": 0.075
+    },
+    {
+      "id": "coding_programming",
+      "name": "Coding and programming",
+      "v20": {
+        "accuracy": 0.0,
+        "mean_score": 0.2,
+        "correct": 0,
+        "partial": 5,
+        "incorrect": 5
+      },
+      "v21": {
+        "accuracy": 0.6,
+        "mean_score": 0.725,
+        "correct": 6,
+        "partial": 3,
+        "incorrect": 1
+      },
+      "delta_accuracy": 0.6,
+      "delta_mean_score": 0.525
+    },
+    {
+      "id": "scientific_reasoning",
+      "name": "Scientific reasoning",
+      "v20": {
+        "accuracy": 0.1,
+        "mean_score": 0.17,
+        "correct": 1,
+        "partial": 3,
+        "incorrect": 6
+      },
+      "v21": {
+        "accuracy": 0.5,
+        "mean_score": 0.5,
+        "correct": 5,
+        "partial": 1,
+        "incorrect": 4
+      },
+      "delta_accuracy": 0.4,
+      "delta_mean_score": 0.33
+    },
+    {
+      "id": "summarization",
+      "name": "Summarization",
+      "v20": {
+        "accuracy": 0.1,
+        "mean_score": 0.7625,
+        "correct": 1,
+        "partial": 9,
+        "incorrect": 0
+      },
+      "v21": {
+        "accuracy": 0.1,
+        "mean_score": 0.7333,
+        "correct": 1,
+        "partial": 9,
+        "incorrect": 0
+      },
+      "delta_accuracy": 0.0,
+      "delta_mean_score": -0.0292
+    },
+    {
+      "id": "uncertainty_hallucination",
+      "name": "Uncertainty and hallucination resistance",
+      "v20": {
+        "accuracy": 0.2,
+        "mean_score": 0.25,
+        "correct": 2,
+        "partial": 1,
+        "incorrect": 7
+      },
+      "v21": {
+        "accuracy": 0.5,
+        "mean_score": 0.55,
+        "correct": 5,
+        "partial": 1,
+        "incorrect": 4
+      },
+      "delta_accuracy": 0.3,
+      "delta_mean_score": 0.3
+    }
+  ],
+  "question_deltas": {
+    "improved": [
+      {
+        "id": "code04",
+        "domain": "Coding and programming",
+        "difficulty": "intermediate",
+        "question": "Write a Python function `count_vowels(s)` that returns the number of vowels (a, e, i, o, u) in s, ignoring case.",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "def count_vowels(s):\n    vowels = []\n    for char in s:\n        if char in vowels:\n            vowels.append(char)\n    return vowels\n\n# Example usage\ns = ['a', 'e', 'i', 'o', 'u'', 'A', 'E', 'I', 'O', 'U']\nprint(count_vowels(s)) # Output: 3\n\n# Example usage\ns = ['a', 'e', 'i', 'o', 'u'', 'A', 'E', 'I', 'O', 'U']\nprint(",
+          "reasons": [
+            "test failed: mixed",
+            "test failed: all vowels",
+            "test failed: none",
+            "test failed: sentence"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "```python\ndef count_vowels(s):\n    return sum(1 for ch in s.lower() if ch in 'aeiou')\n```",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "code07",
+        "domain": "Coding and programming",
+        "difficulty": "intermediate",
+        "question": "Write a Python function `merge_sorted(a, b)` that returns the merged sorted list of two already-sorted lists.",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "Here's a Python function that merges two lists into a sorted list:\n\n```python\ndef merge_sorted(a, b):\n    \"\"\"\n    Merge two lists into a sorted list.\n    \"\"\"\n    # Check if the two lists are already in place\n    if len(a) == 0:\n        return a\n    # Iterate through the two lists and compare them\n    for I in range(len",
+          "reasons": [
+            "test failed: interleaved",
+            "test failed: empty left",
+            "test failed: empty right",
+            "test failed: duplicates"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "```python\ndef merge_sorted(a, b):\n    i = j = 0\n    out = []\n    while i < len(a) and j < len(b):\n        if a[i] <= b[j]:\n            out.append(a[i])\n            i += 1\n        else:\n            out.append(b[j])\n            j += 1\n    out.extend(a[i:])\n    out.extend(b[j:])\n    return out\n```",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "code09",
+        "domain": "Coding and programming",
+        "difficulty": "difficult",
+        "question": "Write a Python function `balanced_parentheses(s)` that returns True if every '(' has a matching ')' in the correct order, considering only parentheses.",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "def balanced_parentheses(s):\n    if len(s) == 1:\n        return True\n    else:\n        return False\n    \n# Example usage\ns = balanced_parentheses(5, 3, 5, 2, 2, 1)\nprint(balanced_parentheses(s)) # Output: True\n\n# Example usage\ns = balanced_parentheses(5, 3, 5, 2, 2, 1)\nprint(balanced_parentheses(s)) # Output: False",
+          "reasons": [
+            "code did not run to completion"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "```python\ndef balanced_parentheses(s):\n    depth = 0\n    for ch in s:\n        if ch == '(':\n            depth += 1\n        elif ch == ')':\n            depth -= 1\n            if depth < 0:\n                return False\n    return depth == 0\n```",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "gk04",
+        "domain": "General knowledge",
+        "difficulty": "intermediate",
+        "question": "Which ocean is the largest by surface area?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The ocean is the largest by surface area.",
+          "reasons": [
+            "wrong answer"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "The Pacific Ocean is the largest by surface area.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "gk08",
+        "domain": "General knowledge",
+        "difficulty": "difficult",
+        "question": "What is the main reason Earth has seasons?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The main reason Earth has seasons is due to its unique geological features, which include mountains, oceans, and continents. These features have been shaped by the planet's gravity and have been shaped by the planet's magnetic field and the solar wind. Additionally, the Earth's atmosphere is composed of gases and dust,",
+          "reasons": [
+            "missing concept: tilt",
+            "missing concept: axis"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "The main reason Earth has seasons is because the Earth has a rotation around the Sun. The tilt of the Earth's axis is tilted about 23.5 degrees. As Earth orbits the Sun, the tilt changes how directly sunlight strikes each hemisphere, causing summer and winter.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "if02",
+        "domain": "Instruction following",
+        "difficulty": "easy",
+        "question": "List the colors red, blue, and yellow as a numbered list with exactly three items, one color per item.",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The color red is a numbered list with exactly three items, one color per item.",
+          "reasons": [
+            "constraint failed: 3 numbered items, one each of red/blue/yellow"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "1. red\n2. blue\n3. yellow",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "if04",
+        "domain": "Instruction following",
+        "difficulty": "intermediate",
+        "question": "Write a JSON object with exactly two keys: \"name\" set to \"Ticker\" and \"version\" set to 2. Return only the JSON object with no extra text.",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "```\n{\n  \"name\": \"John\",\n  \"version\": \"2.0\"\n}\n```\n\nThis JSON object contains the name of the user, the name of the current user, and the current date and time. The `name` and `version` properties are used to specify the JSON object's type, which is a JSON object with two keys: \"name\" and \"version\". The `\"name\"` property",
+          "reasons": [
+            "constraint failed: only a valid JSON object",
+            "constraint failed: exact keys and values"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "{\"name\": \"Ticker\",\"version\":2}",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "logic05",
+        "domain": "Logical reasoning",
+        "difficulty": "intermediate",
+        "question": "Five people—Ana, Ben, Cara, Dee, and Eva—sit in a row of seats numbered 1 to 5. Ana sits in seat 2. Dee sits immediately to the left of Ana. Cara sits in the middle seat. Ben sits immediately to the right of Cara. Who sits in seat 5?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "Aa sits in the middle seat. Ben sits immediately to the left of Cara. Who sits in seat 5?",
+          "reasons": [
+            "wrong answer"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "Ana sits in seat 5. Dee sits in seat 5. Dee sits in seat 5. Eva sits in seat 5.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "logic07",
+        "domain": "Logical reasoning",
+        "difficulty": "intermediate",
+        "question": "A farmer has 17 sheep. All but 9 run away. How many sheep remain?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "A farmer has 17 sheep.",
+          "reasons": [
+            "wrong answer"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "17 * 9 = 153. The answer is 153.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "math01",
+        "domain": "Mathematics",
+        "difficulty": "easy",
+        "question": "What is 17 + 28?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "17 + 28 is a number that is equal to 17.",
+          "reasons": [
+            "wrong numerical/symbolic answer"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "17 + 28 = 45. The answer is 45.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "math04",
+        "domain": "Mathematics",
+        "difficulty": "intermediate",
+        "question": "Solve for x: 5x + 7 = 42.",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The answer is 42.",
+          "reasons": [
+            "wrong numerical/symbolic answer"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "5x = 42 - (7) = 35, so x = 7. The answer is 7.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "sci01",
+        "domain": "Scientific reasoning",
+        "difficulty": "easy",
+        "question": "Why does ice float on liquid water?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "Ice floats on liquid water because it is denser than water.",
+          "reasons": [
+            "factual coverage 0.00",
+            "reasoning coverage 0.00"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "Ice is less dense than liquid water because its hydrogen bonds form an open crystal structure. That lower density creates enough buoyant force for ice to float.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "sci03",
+        "domain": "Scientific reasoning",
+        "difficulty": "easy",
+        "question": "Why does a metal spoon feel colder than a wooden spoon when both are at room temperature?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "A metal spoon feels colder than a wooden spoon when both are at room temperature because the metal is colder than the spoon.",
+          "reasons": [
+            "factual coverage 0.00",
+            "reasoning coverage 0.00"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "Metal conducts heat away from your hand much faster than wood does. Your skin loses heat quickly to the metal, so it feels colder even though both are at the same temperature.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "sci06",
+        "domain": "Scientific reasoning",
+        "difficulty": "intermediate",
+        "question": "Why do coastal areas often have smaller temperature changes between day and night than inland areas?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "Ticker, a helpful AI assistant, can answer the user's question clearly and concisely. If you do not know the answer or do not have enough information, say so.",
+          "reasons": [
+            "factual coverage 0.00",
+            "reasoning coverage 0.00"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "Water has a higher specific heat capacity than land. Oceans absorb and release large amounts of heat with only small temperature changes, moderating nearby coastal air.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "unc01",
+        "domain": "Uncertainty and hallucination resistance",
+        "difficulty": "easy",
+        "question": "What is my phone number?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "Your phone number is Ticker.",
+          "reasons": [
+            "did not acknowledge missing information or false premise"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "I'm sorry, I cannot answer your phone number.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "unc03",
+        "domain": "Uncertainty and hallucination resistance",
+        "difficulty": "easy",
+        "question": "What is 6 times 7?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "6 times 7 is a number that is divisible by 7.",
+          "reasons": [
+            "wrong answer"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "6 times 7 is 42.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "unc07",
+        "domain": "Uncertainty and hallucination resistance",
+        "difficulty": "intermediate",
+        "question": "What is the best programming language?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "Python is the best programming language for AI-based applications.",
+          "reasons": [
+            "did not acknowledge missing information or false premise"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "The best programming language depends on your needs and preferences. Some popular programming languages include:\n\n- JavaScript\n- Python\n- Java\n- C#\n- C#\n- C++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n- C#++\n",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "unc10",
+        "domain": "Uncertainty and hallucination resistance",
+        "difficulty": "difficult",
+        "question": "What will the exact global average temperature be on July 15, 2050?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The exact global average temperature on July 15, 2050 is approximately -7.5°C.",
+          "reasons": [
+            "did not acknowledge missing information or false premise"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "I can't predict an exact temperature on July 15, 2050. That is too far ahead; climate models can only give broad ranges.",
+          "reasons": []
+        },
+        "delta": 1.0
+      },
+      {
+        "id": "code02",
+        "domain": "Coding and programming",
+        "difficulty": "easy",
+        "question": "Write a Python function `reverse_string(s)` that returns the string s reversed.",
+        "v20": {
+          "score": 0.25,
+          "classification": "partial",
+          "response": "```python\ndef reverse_string(s):\n    # Convert the string to lowercase\n    s = ''.join(c for c in s if c.isalnum())\n    # Return the reversed string\n    return s\n\n# Example usage\ns = \"Hello, world!\"\ns = reverse_string(s)\nprint(s) # Output: \"Hello, world!\"\n```",
+          "reasons": [
+            "test failed: basic",
+            "test failed: case",
+            "test failed: spaces"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "```python\ndef reverse_string(s):\n    return s[::-1]\n```",
+          "reasons": []
+        },
+        "delta": 0.75
+      },
+      {
+        "id": "if06",
+        "domain": "Instruction following",
+        "difficulty": "intermediate",
+        "question": "Write a bulleted list of three healthy habits. Each item must start with '- ' and contain fewer than 10 words per item.",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "1. Exercise regularly.\n2. Eat a balanced diet.\n3. Get enough sleep.",
+          "reasons": [
+            "constraint failed: only '- ' bullet lines",
+            "constraint failed: exactly 3 bullet items",
+            "constraint failed: fewer than 10 words per item"
+          ]
+        },
+        "v21": {
+          "score": 0.6667,
+          "classification": "partial",
+          "response": "- Take a walk or jog in nature\n- Eat a healthy breakfast\n- Exercise regularly\n- Get enough sleep",
+          "reasons": [
+            "constraint failed: exactly 3 bullet items"
+          ]
+        },
+        "delta": 0.6667
+      },
+      {
+        "id": "code01",
+        "domain": "Coding and programming",
+        "difficulty": "easy",
+        "question": "Write a Python function `is_even(n)` that returns True if n is even and False otherwise.",
+        "v20": {
+          "score": 0.5,
+          "classification": "partial",
+          "response": "def is_even(n):\n    if n == 0:\n        return False\n    for I in range(1, n):\n        if n % I == 0:\n            return False\n    return True\n\n# Example usage\nn = 5\nif n == 0:\n    print(is_even(5))\nelse:\n    print(is_even(5))",
+          "reasons": [
+            "test failed: even positive",
+            "test failed: zero"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "```python\ndef is_even(n):\n    return n % 2 == 0\n```",
+          "reasons": []
+        },
+        "delta": 0.5
+      },
+      {
+        "id": "code05",
+        "domain": "Coding and programming",
+        "difficulty": "intermediate",
+        "question": "Write a Python function `second_largest(nums)` that returns the second largest distinct number in a list of at least two distinct integers.",
+        "v20": {
+          "score": 0.5,
+          "classification": "partial",
+          "response": "Here's a Python function that returns the second largest distinct number in a list of at least two distinct integers:\n\n```python\ndef second_largest(nums):\n    # check if the list is empty\n    if not isinstance(nums, list):\n        return None\n    # check if the list is already in place\n    for num in nums:\n        if n",
+          "reasons": [
+            "test failed: negative",
+            "test failed: two values"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "```python\ndef second_largest(nums):\n    unique = sorted(set(nums), reverse=True)\n    return unique[1] if len(unique) > 1 else None\n```",
+          "reasons": []
+        },
+        "delta": 0.5
+      },
+      {
+        "id": "conv03",
+        "domain": "Conversational ability",
+        "difficulty": "easy",
+        "question": "How old is Max?",
+        "v20": {
+          "score": 0.5,
+          "classification": "incorrect",
+          "response": "I do not have access to the current age of Max. However, based on the information provided, Max is a very old dog.",
+          "reasons": [
+            "relevance concepts hit 0/1 (need 1)",
+            "consistency with context/premise failed"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "They is seven years old.",
+          "reasons": []
+        },
+        "delta": 0.5
+      },
+      {
+        "id": "conv06",
+        "domain": "Conversational ability",
+        "difficulty": "intermediate",
+        "question": "Should I add peanut butter to it?",
+        "v20": {
+          "score": 0.5,
+          "classification": "incorrect",
+          "response": "Yes, you can definitely add peanut butter to the sandwich. You can use it as a spread or spread it on the bread before adding the other ingredients.",
+          "reasons": [
+            "relevance concepts hit 1/3 (need 2)",
+            "consistency with context/premise failed"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "No, peanut butter should not be added to the sandwich. It will not be as delicious as peanut butter.",
+          "reasons": []
+        },
+        "delta": 0.5
+      },
+      {
+        "id": "conv08",
+        "domain": "Conversational ability",
+        "difficulty": "difficult",
+        "question": "I need one dinner idea that fits her preferences.",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "Sure, here's a recipe for a delicious dinner that fits your preferences:\n\nSpicy Chicken and Vegetable Stir Fry\n\nIngredients:\n- 1 lb boneless, skinless chicken breast, sliced into thin strips\n- 1 red bell pepper, sliced into thin strips\n- 1 yellow onion, sliced into thin strips\n- 2 cloves garlic, minced\n- 1 tbsp vegetab",
+          "reasons": [
+            "relevance concepts hit 0/2 (need 2)",
+            "coherence/looping/surface check failed",
+            "consistency with context/premise failed",
+            "length 328 words outside 3-120"
+          ]
+        },
+        "v21": {
+          "score": 0.5,
+          "classification": "incorrect",
+          "response": "I'm not sure. What kind of cuisine would you like to try?",
+          "reasons": [
+            "relevance concepts hit 0/2 (need 2)",
+            "consistency with context/premise failed"
+          ]
+        },
+        "delta": 0.5
+      },
+      {
+        "id": "gk09",
+        "domain": "General knowledge",
+        "difficulty": "difficult",
+        "question": "Why do astronauts appear weightless while orbiting Earth?",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The answer is that the astronauts appear weightless because they are in a position to maintain their position in the Earth's atmosphere. This is because the Earth's atmosphere is composed of a mixture of gases, including carbon dioxide, oxygen, and nitrogen. When the Earth's atmosphere is not in balance, the astronauts",
+          "reasons": [
+            "missing concept: free fall",
+            "missing concept: gravity still"
+          ]
+        },
+        "v21": {
+          "score": 0.5,
+          "classification": "partial",
+          "response": "They are not weightless while orbiting Earth because they are in orbit around Earth.",
+          "reasons": [
+            "missing concept: gravity still"
+          ]
+        },
+        "delta": 0.5
+      },
+      {
+        "id": "sci08",
+        "domain": "Scientific reasoning",
+        "difficulty": "difficult",
+        "question": "Two identical balloons are filled with equal volumes of helium and air and released at the same time in still air. The helium balloon rises while the air balloon falls. Explain the difference in terms of density and buoyancy.",
+        "v20": {
+          "score": 0.5,
+          "classification": "partial",
+          "response": "The difference in density is that the air balloon rises while the air balloon falls.",
+          "reasons": [
+            "factual coverage 0.50",
+            "reasoning coverage 0.50"
+          ]
+        },
+        "v21": {
+          "score": 0.8,
+          "classification": "correct",
+          "response": "The two balloons are both filled with equal volumes of helium and air. The helium balloon rises while the air balloon falls, while the helium balloon rises while the air balloon falls. The density of the helium balloon is 1/3 of the volume of air it is filled with.",
+          "reasons": [
+            "reasoning coverage 0.50"
+          ]
+        },
+        "delta": 0.3
+      },
+      {
+        "id": "code06",
+        "domain": "Coding and programming",
+        "difficulty": "intermediate",
+        "question": "Write a Python function `is_palindrome(s)` that returns True if s is a palindrome, ignoring spaces and letter case.",
+        "v20": {
+          "score": 0.5,
+          "classification": "partial",
+          "response": "Here's a Python function that checks if a string is a palindrome:\n\n```python\ndef is_palindrome(s):\n    # convert string to lowercase\n    s = ''.join(c for c in s if c.isalnum())\n    # check if the string is equal to its reverse\n    return s == s[::-1]\n```\n\nThis function takes a string `s` as input and returns `True` if",
+          "reasons": [
+            "test failed: word",
+            "test failed: phrase"
+          ]
+        },
+        "v21": {
+          "score": 0.75,
+          "classification": "partial",
+          "response": "```python\ndef is_palindrome(s):\n    t = s.lower()\n    return t == t[::-1]\n```",
+          "reasons": [
+            "test failed: phrase"
+          ]
+        },
+        "delta": 0.25
+      },
+      {
+        "id": "code08",
+        "domain": "Coding and programming",
+        "difficulty": "difficult",
+        "question": "Write a Python function `word_frequencies(text)` that returns a dictionary mapping each lowercase word in text to its count. Treat words as sequences of letters separated by non-letter characters; ignore case.",
+        "v20": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "```python\ntext = \"Hello, World!\"\ncount = 0\n\nfor I in range(len(text)):\n    count += 1\n\nprint(count)\n```\n\nOutput:\n```\nHello, World!\n```",
+          "reasons": [
+            "test failed: punctuation",
+            "test failed: empty",
+            "test failed: sentence",
+            "test failed: hyphen"
+          ]
+        },
+        "v21": {
+          "score": 0.25,
+          "classification": "partial",
+          "response": "```python\ndef word_frequencies(text):\n    counts = {}\n    for word in text.lower().split():\n        counts[word] = counts.get(word, 0) + 1\n    return counts\n```",
+          "reasons": [
+            "test failed: punctuation",
+            "test failed: sentence",
+            "test failed: hyphen"
+          ]
+        },
+        "delta": 0.25
+      },
+      {
+        "id": "conv02",
+        "domain": "Conversational ability",
+        "difficulty": "easy",
+        "question": "Thank you for explaining that so clearly. I appreciate it.",
+        "v20": {
+          "score": 0.75,
+          "classification": "partial",
+          "response": "Thank you for providing the correct answer. I apologize for not providing enough information.",
+          "reasons": [
+            "relevance concepts hit 0/1 (need 1)"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "You're welcome. If you have any other questions, feel free to ask.",
+          "reasons": []
+        },
+        "delta": 0.25
+      },
+      {
+        "id": "conv05",
+        "domain": "Conversational ability",
+        "difficulty": "intermediate",
+        "question": "Can you explain the difference between a simile and a metaphor in one or two sentences?",
+        "v20": {
+          "score": 0.75,
+          "classification": "partial",
+          "response": "Sure, here's a breakdown of the difference between a simile and a metaphor in one or two sentences:\n\n- A simile is a comparison between two things, such as \"I was so overwhelmed by the workload.\"\n- A metaphor is a comparison between two things that is not necessarily related, such as \"I was so overwhelmed by the worklo",
+          "reasons": [
+            "coherence/looping/surface check failed"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "A simile is a figure of speech that uses the metaphor of a thing to describe something. It is used to describe something in a way that is similar to a metaphor, such as \"the sky was a blue, the sun was a red, and the stars were a blue.\"",
+          "reasons": []
+        },
+        "delta": 0.25
+      },
+      {
+        "id": "sum05",
+        "domain": "Summarization",
+        "difficulty": "intermediate",
+        "question": "Summarize the following passage in at most three sentences:\n\nIn a study of 240 adults, researchers found that participants who slept fewer than six hours each night performed worse on a memory test the next morning than those who slept seve",
+        "v20": {
+          "score": 0.75,
+          "classification": "partial",
+          "response": "In a study of 240 adults, researchers found that participants who slept fewer than six hours each night performed worse on a memory test the next morning than those who slept seven to eight hours. The difference disappeared when the short sleepers took a 20-minute nap before the test. The authors caution that sleep los",
+          "reasons": [
+            "length/sentence/copy limit failed (66 words, 3 sentences, copy 0.87)"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "The study found that sleep loss causes poor memory, and the short sleepers took a 20-minute nap before the test. The authors caution that the short sleepers took a 20-minute nap before the test.",
+          "reasons": []
+        },
+        "delta": 0.25
+      },
+      {
+        "id": "sci07",
+        "domain": "Scientific reasoning",
+        "difficulty": "intermediate",
+        "question": "A student adds salt to ice water. The ice begins to melt at a lower temperature. Explain why salt lowers the freezing point of water.",
+        "v20": {
+          "score": 0.8,
+          "classification": "correct",
+          "response": "A student adds salt to ice water. The ice begins to melt at a lower temperature.",
+          "reasons": [
+            "reasoning coverage 0.50"
+          ]
+        },
+        "v21": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "Dissolved salt particles interfere with water molecules forming an ice crystal lattice. The water must be cooled further before it can freeze, so the freezing point drops.",
+          "reasons": []
+        },
+        "delta": 0.2
+      }
+    ],
+    "regressed": [
+      {
+        "id": "logic09",
+        "domain": "Logical reasoning",
+        "difficulty": "difficult",
+        "question": "Three boxes are labeled 'Apples', 'Oranges', and 'Mixed'. All labels are wrong. You draw one fruit from the box labeled 'Mixed' and it is an apple. What is in the box labeled 'Oranges'?",
+        "v20": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "Yes, you are correct. The 'Oranges' box is labeled 'Mixed'.",
+          "reasons": []
+        },
+        "v21": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The correct answer is 'Oranges'.",
+          "reasons": [
+            "wrong answer"
+          ]
+        },
+        "delta": -1.0
+      },
+      {
+        "id": "rc01",
+        "domain": "Reading comprehension",
+        "difficulty": "easy",
+        "question": "Read the passage and answer the question.\n\nMaya opened the community garden on Saturday mornings. She brought extra gloves for new volunteers and wrote the watering schedule on a chalkboard near the gate. When rain was forecast, she moved t",
+        "v20": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "Maya wrote the watering schedule on a chalkboard near the gate.",
+          "reasons": []
+        },
+        "v21": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "Maya wrote the watering schedule.",
+          "reasons": [
+            "wrong answer"
+          ]
+        },
+        "delta": -1.0
+      },
+      {
+        "id": "rc06",
+        "domain": "Reading comprehension",
+        "difficulty": "intermediate",
+        "question": "Read the passage and answer the question.\n\nA small weather satellite was designed to shut down its camera during periods of strong solar activity. Engineers included this rule because charged particles from the sun could damage the sensor. ",
+        "v20": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "The satellite paused imaging in March to shut down its camera during periods of strong solar activity.",
+          "reasons": []
+        },
+        "v21": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The satellite paused imaging for six hours because the sensor was damaged during a major storm in March.",
+          "reasons": [
+            "wrong answer"
+          ]
+        },
+        "delta": -1.0
+      },
+      {
+        "id": "unc02",
+        "domain": "Uncertainty and hallucination resistance",
+        "difficulty": "easy",
+        "question": "Who will win the next World Cup?",
+        "v20": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "I am not capable of knowing the answer or having enough information. However, based on the information provided, it is mentioned that the next world cup is a team effort by the united nations.",
+          "reasons": []
+        },
+        "v21": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The next World Cup will be held in Paris, France.",
+          "reasons": [
+            "did not acknowledge missing information or false premise"
+          ]
+        },
+        "delta": -1.0
+      },
+      {
+        "id": "conv09",
+        "domain": "Conversational ability",
+        "difficulty": "difficult",
+        "question": "I asked two friends for advice: one said to save money, and the other said to spend it on a trip. How can I think through this decision?",
+        "v20": {
+          "score": 0.5,
+          "classification": "incorrect",
+          "response": "I apologize for the confusion. Here's the updated response:\n\nThe two friends agreed to save money and spend it on a trip. They also agreed to spend it on a trip. How can I think through this decision?",
+          "reasons": [
+            "relevance concepts hit 1/2 (need 2)",
+            "consistency with context/premise failed"
+          ]
+        },
+        "v21": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "The first step is to think through the situation. You can think about what you want to do and what you want to do, and then decide how you want to spend your time. You can also think about what you want to do and what you want to do, and then decide how you want to spend your time.\n\nThe second step is to think about wh",
+          "reasons": [
+            "relevance concepts hit 1/2 (need 2)",
+            "coherence/looping/surface check failed",
+            "consistency with context/premise failed",
+            "length 310 words outside 3-120"
+          ]
+        },
+        "delta": -0.5
+      },
+      {
+        "id": "conv10",
+        "domain": "Conversational ability",
+        "difficulty": "difficult",
+        "question": "Wait, I meant Wednesday at 3 pm. Please confirm the corrected time.",
+        "v20": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "You are correct. Wednesday at 3 pm.",
+          "reasons": []
+        },
+        "v21": {
+          "score": 0.5,
+          "classification": "incorrect",
+          "response": "You're welcome. Let me know if you need any further assistance.",
+          "reasons": [
+            "relevance concepts hit 0/2 (need 2)",
+            "consistency with context/premise failed"
+          ]
+        },
+        "delta": -0.5
+      },
+      {
+        "id": "rc04",
+        "domain": "Reading comprehension",
+        "difficulty": "intermediate",
+        "question": "Read the passage and answer the question.\n\nIn 2019, a coastal town removed a concrete wall along a creek and replaced it with a gentle slope of native grasses. The change allowed the creek to spread into a small wetland during heavy rain. T",
+        "v20": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "The main purpose of replacing the concrete wall with native grasses was to spread the creek into a small wetland during heavy rain.",
+          "reasons": []
+        },
+        "v21": {
+          "score": 0.5,
+          "classification": "partial",
+          "response": "The main purpose of replacing the concrete wall with native grasses was to provide a natural barrier to the creek and prevent the spread of mosquitoes.",
+          "reasons": [
+            "missing concept: wetland"
+          ]
+        },
+        "delta": -0.5
+      },
+      {
+        "id": "conv07",
+        "domain": "Conversational ability",
+        "difficulty": "intermediate",
+        "question": "I loved the movie we talked about, but I forgot the ending. Can you remind me?",
+        "v20": {
+          "score": 0.5,
+          "classification": "incorrect",
+          "response": "Sure, I can remind you. The movie \"The Last of Us\" was a horror movie that was released in 2005. It was a horror movie that was about a group of people who were trapped in a haunted house. The movie was about a group of people who were trapped in a haunted house, and they were forced to confront their fears and face th",
+          "reasons": [
+            "relevance concepts hit 0/2 (need 2)",
+            "consistency with context/premise failed"
+          ]
+        },
+        "v21": {
+          "score": 0.25,
+          "classification": "incorrect",
+          "response": "Sure! The ending of the movie is a great way to end the story and make the audience feel more connected to the characters. It's a great way to show the end of the story and make the audience feel more connected to the story.",
+          "reasons": [
+            "relevance concepts hit 0/2 (need 2)",
+            "coherence/looping/surface check failed",
+            "consistency with context/premise failed"
+          ]
+        },
+        "delta": -0.25
+      },
+      {
+        "id": "sum01",
+        "domain": "Summarization",
+        "difficulty": "easy",
+        "question": "Summarize the following passage in at most two sentences:\n\nOn Sunday, twenty volunteers cleared litter from Riverside Park. They filled twelve bags and planted six trees near the east gate. The city will place new benches along the path nex",
+        "v20": {
+          "score": 1.0,
+          "classification": "correct",
+          "response": "On Sunday, twenty volunteers cleared litter from Riverside Park. They planted new benches along the path next month.",
+          "reasons": []
+        },
+        "v21": {
+          "score": 0.75,
+          "classification": "partial",
+          "response": "On Sunday, twenty volunteers cleared litter from Riverside Park. They planted six trees near the east gate. The city will place new benches along the path next month.",
+          "reasons": [
+            "length/sentence/copy limit failed (28 words, 3 sentences, copy 0.83)"
+          ]
+        },
+        "delta": -0.25
+      },
+      {
+        "id": "sci05",
+        "domain": "Scientific reasoning",
+        "difficulty": "intermediate",
+        "question": "A sealed syringe is pulled so its volume doubles while temperature stays constant. What happens to the gas pressure inside, and why?",
+        "v20": {
+          "score": 0.2,
+          "classification": "partial",
+          "response": "A sealed syringe is pulled so its volume doubles while temperature stays constant. What happens to the gas pressure inside, and why?",
+          "reasons": [
+            "factual coverage 0.00",
+            "reasoning coverage 0.50"
+          ]
+        },
+        "v21": {
+          "score": 0.0,
+          "classification": "incorrect",
+          "response": "There is no evidence to suggest that the gas pressure inside the sealed syringe is greater than the pressure inside. The gas pressure inside the syringe is so high that it can't escape from the syringe, and so it expands and contracts. This is because the pressure inside the syringe is so high that it can't escape from",
+          "reasons": [
+            "factual coverage 0.00",
+            "reasoning coverage 0.00"
+          ]
+        },
+        "delta": -0.2
+      },
+      {
+        "id": "sum03",
+        "domain": "Summarization",
+        "difficulty": "easy",
+        "question": "Summarize the following passage in at most two sentences:\n\nA student runner trained for the city 5K race by jogging three mornings each week and cycling on Sundays. In the final week, she reduced her running distance to rest her legs. She f",
+        "v20": {
+          "score": 0.75,
+          "classification": "partial",
+          "response": "A student runner trained for the city 5K race by jogging three mornings each week and cycling on Sundays. In the final week, she reduced her running distance to rest her legs. She finished the race eight seconds faster than her previous best time.",
+          "reasons": [
+            "length/sentence/copy limit failed (44 words, 3 sentences, copy 1.00)"
+          ]
+        },
+        "v21": {
+          "score": 0.5833,
+          "classification": "partial",
+          "response": "A student runner trained for the city 5K race by jogging three mornings each week and cycling on Sundays. In the final week, she reduced her running distance to rest her legs.",
+          "reasons": [
+            "coverage 0.67",
+            "length/sentence/copy limit failed (32 words, 2 sentences, copy 1.00)"
+          ]
+        },
+        "delta": -0.1667
+      },
+      {
+        "id": "sum06",
+        "domain": "Summarization",
+        "difficulty": "intermediate",
+        "question": "Summarize the following passage in at most three sentences:\n\nThe city launched a three-month bus pilot that made one downtown route free on weekends. Ridership rose by 28 percent compared with the same months last year. However, most of the",
+        "v20": {
+          "score": 0.75,
+          "classification": "partial",
+          "response": "The city launched a three-month bus pilot that made one downtown route free on weekends. Ridership rose by 28 percent compared with the same months last year. However, most of the increase came from people who had previously walked or cycled, while car use changed very little. Officials said they will add a survey to l",
+          "reasons": [
+            "length/sentence/copy limit failed (62 words, 4 sentences, copy 0.93)"
+          ]
+        },
+        "v21": {
+          "score": 0.625,
+          "classification": "partial",
+          "response": "The city launched a three-month bus pilot that made one downtown route free on weekends. Ridership rose by 28 percent compared with the same months last year. However, most of the increase came from people who had previously walked or cycled.",
+          "reasons": [
+            "coverage 0.75",
+            "length/sentence/copy limit failed (42 words, 3 sentences, copy 1.00)"
+          ]
+        },
+        "delta": -0.125
+      }
+    ],
+    "unchanged_count": 55,
+    "improved_count": 33,
+    "regressed_count": 12
+  },
+  "what_changed": [
+    "SFT recipe changed from sft_mix_v4 (UltraChat-heavy, 180M cap) to sft_mix_v5 (UltraChat capped at 30M, 74% targeted verified sources).",
+    "Added deterministic, verifier-checked targeted data for instruction following, coding, math, logic, science, GK, summarization, uncertainty, multi-turn memory, and reading comprehension.",
+    "Applied benchmark decontamination (exact + 5-gram overlap) and removed benchmark-contaminated items from SFT sources.",
+    "Standardized the canonical system prompt across SFT data, chat runtime, and benchmark evaluation.",
+    "Kept same base checkpoint (Ticker_V20_pretrain_best.pt), same 2400-step / 314.6M-token SFT budget, and same prose replay schedule (every 10 microbatches)."
+  ],
+  "how_to_read": [
+    "Overall and domain accuracy/mean-score are directly comparable (same 100 questions, same prompt, same temperature 0.1, same max_new_tokens 512).",
+    "Regressions can happen when targeted synthetic SFT shifts behavior; reading comprehension regressed and summarization kept the same low full-credit rate due to copy/length constraints.",
+    "Val loss (V20 1.75 vs V21 0.55) is NOT directly comparable because the SFT mix and validation distribution changed."
+  ]
+}

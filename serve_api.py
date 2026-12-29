@@ -273,6 +273,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json(503, {"error": "benchmark data temporarily unavailable"})
                 return
             self._send_json(200, payload, extra_headers={"Cache-Control": "no-store"})
+        elif path in ("/benchmarks/compare", "/benchmarks/compare.json"):
+            compare_file = os.path.join(os.path.dirname(BENCHMARK_FILE), "benchmarks_compare.json")
+            try:
+                payload = _read_json_file(compare_file)
+            except Exception:
+                payload = None
+            if not isinstance(payload, dict):
+                payload = {"available": False}
+            self._send_json(200, payload, extra_headers={"Cache-Control": "no-store"})
         elif path in ("/health", "/healthz"):
             self._send_json(200, {"ok": True, "metrics": os.path.exists(METRICS_FILE)})
         else:
