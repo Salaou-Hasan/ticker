@@ -194,7 +194,8 @@ def test_fused_ce_probe_falls_back_on_cpu():
 def test_ce_backend_dispatch_and_runtime_fallback():
     import model as model_mod
 
-    old_backend = model_mod._CE_BACKEND
+    old_backend = model_mod.CE_BACKEND.name
+    old_notes = list(model_mod.CE_BACKEND.notes)
     old_cce = model_mod._cce_linear_cross_entropy
     old_liger = model_mod._liger_flce_function
     try:
@@ -211,7 +212,7 @@ def test_ce_backend_dispatch_and_runtime_fallback():
             return F.cross_entropy(F.linear(e_in, w_in), t_in, reduction=reduction)
 
         model_mod._cce_linear_cross_entropy = fake_cce
-        model_mod._CE_BACKEND = "cut_cross_entropy"
+        model_mod.CE_BACKEND.select("cut_cross_entropy")
         loss = model_mod._linear_cross_entropy_impl(e, w, t)
         assert calls == ["cce"]
         loss.backward()
@@ -223,7 +224,7 @@ def test_ce_backend_dispatch_and_runtime_fallback():
             raise RuntimeError("kernel unavailable")
 
         model_mod._cce_linear_cross_entropy = failing_cce
-        model_mod._CE_BACKEND = "cut_cross_entropy"
+        model_mod.CE_BACKEND.select("cut_cross_entropy")
         e2 = e.detach().clone().requires_grad_(True)
         w2 = w.detach().clone().requires_grad_(True)
         loss2 = model_mod._linear_cross_entropy_impl(e2, w2, t)
@@ -246,7 +247,7 @@ def test_ce_backend_dispatch_and_runtime_fallback():
                 return total, None, None, None
 
         model_mod._liger_flce_function = FakeLiger
-        model_mod._CE_BACKEND = "liger_flce"
+        model_mod.CE_BACKEND.select("liger_flce")
         e3 = e.detach().clone().requires_grad_(True)
         w3 = w.detach().clone().requires_grad_(True)
         loss3 = model_mod._linear_cross_entropy_impl(e3, w3, t)
@@ -265,7 +266,8 @@ def test_ce_backend_dispatch_and_runtime_fallback():
         assert torch.allclose(e3.grad, e_ref.grad, atol=1e-5, rtol=1e-4)
         assert torch.allclose(w3.grad, w_ref.grad, atol=1e-5, rtol=1e-4)
     finally:
-        model_mod._CE_BACKEND = old_backend
+        model_mod.CE_BACKEND.select(old_backend)
+        model_mod.CE_BACKEND.notes[:] = old_notes
         model_mod._cce_linear_cross_entropy = old_cce
         model_mod._liger_flce_function = old_liger
 

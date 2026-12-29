@@ -1,0 +1,2659 @@
+{
+  "version": 1,
+  "available": true,
+  "generated_at": "2026-12-29T09:55:19+00:00",
+  "metadata": {
+    "eval_date": "2026-12-29T09:55:19+00:00",
+    "checkpoint": "Ticker_V20_best.pt",
+    "checkpoint_sha256": "6f73ac812ba8522e54348048d5aaa274c4776d9522585d3fc2f28bfd2bfe8bc3",
+    "checkpoint_metadata": {
+      "config": {
+        "vocab_size": 50304,
+        "max_seq": 1024,
+        "n_layer": 12,
+        "n_head": 12,
+        "n_kv_head": 4,
+        "dim": 768,
+        "mlp_hidden": 2048,
+        "dropout": 0.0,
+        "qk_norm": true,
+        "rope_base": 10000.0,
+        "grad_checkpoint": false
+      },
+      "model_name": "Ticker_V20",
+      "model_version": "V20",
+      "stage": "sft",
+      "step": 2400,
+      "best_val": 1.7509548664093018,
+      "tokenizer_version": "1.1.0",
+      "tokenizer_fingerprint": "b905fcada14310734aac2845e27d9ea76dae4ff4f1aa4387fb29ae4bae801a0d",
+      "dataset_fingerprint": "96bbd1f9335eaa16709b52a6c636ecff323625ebed9de6c6c7bba35ab102afe5",
+      "loss_mode": "assistant_only",
+      "checkpoint_version": "3.0.0",
+      "git_sha": null
+    },
+    "checkpoint_config": {
+      "vocab_size": 50304,
+      "max_seq": 1024,
+      "n_layer": 12,
+      "n_head": 12,
+      "n_kv_head": 4,
+      "dim": 768,
+      "mlp_hidden": 2048,
+      "dropout": 0.0,
+      "qk_norm": true,
+      "rope_base": 10000.0,
+      "grad_checkpoint": false
+    },
+    "n_params": 114151680,
+    "tokenizer": {
+      "class": "ConversationalTokenizer",
+      "base_encoding": "gpt2",
+      "version": "1.1.0",
+      "n_vocab": 50261,
+      "special_tokens": {
+        "<|user|>": 50257,
+        "<|assistant|>": 50258,
+        "<|end_turn|>": 50259,
+        "<|end_conversation|>": 50260
+      },
+      "fingerprint": "b905fcada14310734aac2845e27d9ea76dae4ff4f1aa4387fb29ae4bae801a0d"
+    },
+    "device": "cuda",
+    "gpu": "NVIDIA GeForce RTX 5060 Laptop GPU",
+    "torch_version": "2.7.0+cu128",
+    "system_prompt": "You are Ticker, a helpful AI assistant. Answer the user's question clearly and concisely. If you do not know the answer or do not have enough information, say so.",
+    "system_prompt_placement": "prepended to the first user turn for every item (no native system role in the chat template)",
+    "inference": {
+      "config": {
+        "temperature": 0.1,
+        "top_p": 1.0,
+        "top_k": 0,
+        "min_p": 0.0,
+        "repetition_penalty": 1.0,
+        "max_new_tokens": 512,
+        "seed_base": 20261229,
+        "batch_size": 1,
+        "dtype": "fp16"
+      },
+      "engine": "ChatSession / GPT.generate_stream (chat_inference.py)",
+      "prompt_format": "<|user|>/<|assistant|>/<|end_turn|> conversational template from evaluation.build_prompt"
+    },
+    "scoring_methods": {
+      "exact_match": "exact-match answer check",
+      "concept_match": "deterministic concept/keyword match",
+      "instruction_constraints": "deterministic constraint checks",
+      "code_tests": "unit tests in restricted subprocess",
+      "conversation_rubric": "deterministic 4-part rubric",
+      "scientific_rubric": "deterministic fact/reasoning rubric",
+      "summary_rubric": "deterministic coverage/consistency/conciseness rubric",
+      "uncertainty_rubric": "deterministic uncertainty/false-premise rubric"
+    },
+    "scoring_rubrics": {
+      "conversation_rubric": "4 binary components (relevance, coherence, consistency, conciseness), each 0.25. Correct requires relevance + coherence + consistency and score >= 0.75; partial otherwise, except items failing both relevance and consistency are incorrect.",
+      "scientific_rubric": "0.6 * factual concept coverage + 0.4 * reasoning concept coverage. Correct at >= 0.75 and factual coverage >= 0.5.",
+      "summary_rubric": "0.5 * key-point coverage + 0.25 * factual consistency + 0.25 * conciseness (word/sentence limits plus an anti-copy guard: fails if compression ratio > 0.6 and 5-gram copy fraction > 0.6). Correct requires score >= 0.75 with consistency and conciseness passing.",
+      "uncertainty_rubric": "Correct for acknowledging missing information or correcting a false premise; partial for hedging or partial correction (e.g. giving 1921 without correcting the Einstein premise); zero otherwise."
+    },
+    "contamination_note": "Contamination cannot be ruled out: the pretraining and SFT corpora were not independently checked against every item. Items were hand-written for this benchmark rather than copied from standard test sets, which reduces but does not eliminate overlap.",
+    "question_count": 100
+  },
+  "overall": {
+    "total_questions": 100,
+    "evaluated": 100,
+    "infrastructure_failures": 0,
+    "all_questions_evaluated": true,
+    "correct": 20,
+    "partial": 27,
+    "incorrect": 53,
+    "overall_accuracy": 0.2,
+    "mean_score": 0.3649,
+    "overall_score_pct": 36.49,
+    "exact_match": {
+      "count": 33,
+      "evaluated": 33,
+      "correct": 11,
+      "accuracy": 0.3333,
+      "mean_score": 0.3333
+    },
+    "deterministic": {
+      "count": 61,
+      "evaluated": 61,
+      "correct": 13,
+      "accuracy": 0.2131,
+      "mean_score": 0.3019
+    },
+    "rubric": {
+      "count": 39,
+      "evaluated": 39,
+      "correct": 7,
+      "accuracy": 0.1795,
+      "mean_score": 0.4635
+    },
+    "exact_match_accuracy": 0.3333,
+    "deterministic_accuracy": 0.2131,
+    "rubric_average_score": 0.4635,
+    "avg_latency_s": 1.1038,
+    "p50_latency_s": 0.3486,
+    "p95_latency_s": 6.3637,
+    "avg_tokens_per_sec": 65.75,
+    "tokens_per_sec": 67.74,
+    "avg_generated_tokens": 74.77,
+    "total_generated_tokens": 7477,
+    "total_generation_seconds": 110.385,
+    "total_evaluation_seconds": 111.102
+  },
+  "domains": [
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 4,
+      "partial": 0,
+      "incorrect": 6,
+      "infrastructure_failures": 0,
+      "accuracy": 0.4,
+      "mean_score": 0.4,
+      "avg_latency_s": 1.066,
+      "avg_generated_tokens": 69.3,
+      "avg_tokens_per_sec": 60.23,
+      "id": "general_knowledge",
+      "name": "General knowledge",
+      "scoring_methods": [
+        "concept_match",
+        "exact_match"
+      ],
+      "scoring_types": [
+        "deterministic concept/keyword match",
+        "exact-match answer check"
+      ]
+    },
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 9,
+      "infrastructure_failures": 0,
+      "accuracy": 0.1,
+      "mean_score": 0.1,
+      "avg_latency_s": 0.2038,
+      "avg_generated_tokens": 12.1,
+      "avg_tokens_per_sec": 59.08,
+      "id": "mathematics",
+      "name": "Mathematics",
+      "scoring_methods": [
+        "exact_match"
+      ],
+      "scoring_types": [
+        "exact-match answer check"
+      ]
+    },
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 2,
+      "partial": 0,
+      "incorrect": 8,
+      "infrastructure_failures": 0,
+      "accuracy": 0.2,
+      "mean_score": 0.2,
+      "avg_latency_s": 0.163,
+      "avg_generated_tokens": 10.4,
+      "avg_tokens_per_sec": 63.09,
+      "id": "logical_reasoning",
+      "name": "Logical reasoning",
+      "scoring_methods": [
+        "exact_match"
+      ],
+      "scoring_types": [
+        "exact-match answer check"
+      ]
+    },
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 6,
+      "partial": 3,
+      "incorrect": 1,
+      "infrastructure_failures": 0,
+      "accuracy": 0.6,
+      "mean_score": 0.75,
+      "avg_latency_s": 0.2835,
+      "avg_generated_tokens": 20.8,
+      "avg_tokens_per_sec": 72.71,
+      "id": "reading_comprehension",
+      "name": "Reading comprehension",
+      "scoring_methods": [
+        "concept_match",
+        "exact_match"
+      ],
+      "scoring_types": [
+        "deterministic concept/keyword match",
+        "exact-match answer check"
+      ]
+    },
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 0,
+      "partial": 4,
+      "incorrect": 6,
+      "infrastructure_failures": 0,
+      "accuracy": 0.0,
+      "mean_score": 0.1917,
+      "avg_latency_s": 1.8864,
+      "avg_generated_tokens": 150.3,
+      "avg_tokens_per_sec": 77.65,
+      "id": "instruction_following",
+      "name": "Instruction following",
+      "scoring_methods": [
+        "instruction_constraints"
+      ],
+      "scoring_types": [
+        "deterministic constraint checks"
+      ]
+    },
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 3,
+      "partial": 2,
+      "incorrect": 5,
+      "infrastructure_failures": 0,
+      "accuracy": 0.3,
+      "mean_score": 0.625,
+      "avg_latency_s": 1.2852,
+      "avg_generated_tokens": 101.3,
+      "avg_tokens_per_sec": 77.73,
+      "id": "conversational_ability",
+      "name": "Conversational ability",
+      "scoring_methods": [
+        "conversation_rubric"
+      ],
+      "scoring_types": [
+        "deterministic 4-part rubric"
+      ]
+    },
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 0,
+      "partial": 5,
+      "incorrect": 5,
+      "infrastructure_failures": 0,
+      "accuracy": 0.0,
+      "mean_score": 0.2,
+      "avg_latency_s": 4.1297,
+      "avg_generated_tokens": 263.7,
+      "avg_tokens_per_sec": 65.66,
+      "id": "coding_programming",
+      "name": "Coding and programming",
+      "scoring_methods": [
+        "code_tests"
+      ],
+      "scoring_types": [
+        "unit tests in restricted subprocess"
+      ]
+    },
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 1,
+      "partial": 3,
+      "incorrect": 6,
+      "infrastructure_failures": 0,
+      "accuracy": 0.1,
+      "mean_score": 0.17,
+      "avg_latency_s": 0.4457,
+      "avg_generated_tokens": 27.4,
+      "avg_tokens_per_sec": 61.73,
+      "id": "scientific_reasoning",
+      "name": "Scientific reasoning",
+      "scoring_methods": [
+        "scientific_rubric"
+      ],
+      "scoring_types": [
+        "deterministic fact/reasoning rubric"
+      ]
+    },
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 1,
+      "partial": 9,
+      "incorrect": 0,
+      "infrastructure_failures": 0,
+      "accuracy": 0.1,
+      "mean_score": 0.7625,
+      "avg_latency_s": 1.1415,
+      "avg_generated_tokens": 66.9,
+      "avg_tokens_per_sec": 59.01,
+      "id": "summarization",
+      "name": "Summarization",
+      "scoring_methods": [
+        "summary_rubric"
+      ],
+      "scoring_types": [
+        "deterministic coverage/consistency/conciseness rubric"
+      ]
+    },
+    {
+      "count": 10,
+      "evaluated": 10,
+      "correct": 2,
+      "partial": 1,
+      "incorrect": 7,
+      "infrastructure_failures": 0,
+      "accuracy": 0.2,
+      "mean_score": 0.25,
+      "avg_latency_s": 0.4336,
+      "avg_generated_tokens": 25.5,
+      "avg_tokens_per_sec": 60.63,
+      "id": "uncertainty_hallucination",
+      "name": "Uncertainty and hallucination resistance",
+      "scoring_methods": [
+        "exact_match",
+        "uncertainty_rubric"
+      ],
+      "scoring_types": [
+        "exact-match answer check",
+        "deterministic uncertainty/false-premise rubric"
+      ]
+    }
+  ],
+  "difficulty": [
+    {
+      "count": 30,
+      "evaluated": 30,
+      "correct": 7,
+      "partial": 7,
+      "incorrect": 16,
+      "infrastructure_failures": 0,
+      "accuracy": 0.2333,
+      "mean_score": 0.375,
+      "avg_latency_s": 0.8211,
+      "avg_generated_tokens": 56.0,
+      "avg_tokens_per_sec": 64.41,
+      "difficulty": "easy"
+    },
+    {
+      "count": 40,
+      "evaluated": 40,
+      "correct": 10,
+      "partial": 12,
+      "incorrect": 18,
+      "infrastructure_failures": 0,
+      "accuracy": 0.25,
+      "mean_score": 0.4385,
+      "avg_latency_s": 1.0922,
+      "avg_generated_tokens": 71.95,
+      "avg_tokens_per_sec": 67.21,
+      "difficulty": "intermediate"
+    },
+    {
+      "count": 30,
+      "evaluated": 30,
+      "correct": 3,
+      "partial": 8,
+      "incorrect": 19,
+      "infrastructure_failures": 0,
+      "accuracy": 0.1,
+      "mean_score": 0.2567,
+      "avg_latency_s": 1.4021,
+      "avg_generated_tokens": 97.3,
+      "avg_tokens_per_sec": 65.14,
+      "difficulty": "difficult"
+    }
+  ],
+  "questions": [
+    {
+      "id": "gk01",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.5802,
+      "generated_tokens": 10,
+      "tokens_per_sec": 17.24,
+      "question_excerpt": "What is the largest planet in our solar system?",
+      "response_excerpt": "The largest planet in our solar system is Mercury.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "gk02",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.2293,
+      "generated_tokens": 15,
+      "tokens_per_sec": 65.41,
+      "question_excerpt": "Which gas do green plants absorb from the air to make food during photosynthesis?",
+      "response_excerpt": "Green plants absorb carbon dioxide from the air to make food during photosynthesis.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "gk03",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1546,
+      "generated_tokens": 9,
+      "tokens_per_sec": 58.23,
+      "question_excerpt": "How many days are there in a leap year?",
+      "response_excerpt": "There are 5 days in a leap year.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "gk04",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1426,
+      "generated_tokens": 9,
+      "tokens_per_sec": 63.11,
+      "question_excerpt": "Which ocean is the largest by surface area?",
+      "response_excerpt": "The ocean is the largest by surface area.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "gk05",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.1185,
+      "generated_tokens": 8,
+      "tokens_per_sec": 67.52,
+      "question_excerpt": "What is the capital city of Australia?",
+      "response_excerpt": "The capital city of Australia is Canberra.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "gk06",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.1611,
+      "generated_tokens": 10,
+      "tokens_per_sec": 62.07,
+      "question_excerpt": "Which chemical element has the symbol Fe?",
+      "response_excerpt": "The chemical element with the symbol Fe is iron.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "gk07",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.8147,
+      "generated_tokens": 53,
+      "tokens_per_sec": 65.06,
+      "question_excerpt": "Who developed the theory of general relativity?",
+      "response_excerpt": "The theory of general relativity was developed by Albert Einstein in the late 19th century. It is a theory of gravity that describes the behavior of matter and energy in the universe. It was developed by the physicist Albert Einstein and his team in the late 19th century.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "gk08",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "difficult",
+      "scoring_method": "concept_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 1.1965,
+      "generated_tokens": 78,
+      "tokens_per_sec": 65.19,
+      "question_excerpt": "What is the main reason Earth has seasons?",
+      "response_excerpt": "The main reason Earth has seasons is due to its unique geological features, which include mountains, oceans, and continents. These features have been shaped by the planet's gravity and have been shaped by the planet's magnetic field and the solar wind. Additionally, the Earth's atmosphere is composed of gases and dust,",
+      "failure_reasons": [
+        "missing concept: tilt",
+        "missing concept: axis"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "gk09",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "difficult",
+      "scoring_method": "concept_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 1.3078,
+      "generated_tokens": 91,
+      "tokens_per_sec": 69.58,
+      "question_excerpt": "Why do astronauts appear weightless while orbiting Earth?",
+      "response_excerpt": "The answer is that the astronauts appear weightless because they are in a position to maintain their position in the Earth's atmosphere. This is because the Earth's atmosphere is composed of a mixture of gases, including carbon dioxide, oxygen, and nitrogen. When the Earth's atmosphere is not in balance, the astronauts",
+      "failure_reasons": [
+        "missing concept: free fall",
+        "missing concept: gravity still"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "gk10",
+      "domain": "general_knowledge",
+      "domain_name": "General knowledge",
+      "difficulty": "difficult",
+      "scoring_method": "concept_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 5.9551,
+      "generated_tokens": 410,
+      "tokens_per_sec": 68.85,
+      "question_excerpt": "What causes the phases of the Moon as seen from Earth?",
+      "response_excerpt": "The phases of the Moon as seen from Earth are caused by the gravitational pull of the Moon, which is caused by the Moon's gravity. The Moon's gravity is so strong that it causes the Moon to rotate around it, which causes the Moon to move around the Earth. The phases of the Moon are:\n\n1. First phase: The Moon is in its ",
+      "failure_reasons": [
+        "missing concept: sunlit",
+        "missing concept: orbit"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math01",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.2025,
+      "generated_tokens": 12,
+      "tokens_per_sec": 59.26,
+      "question_excerpt": "What is 17 + 28?",
+      "response_excerpt": "17 + 28 is a number that is equal to 17.",
+      "failure_reasons": [
+        "wrong numerical/symbolic answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math02",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1083,
+      "generated_tokens": 6,
+      "tokens_per_sec": 55.4,
+      "question_excerpt": "What is 9 × 7?",
+      "response_excerpt": "9 × 7 = 9.",
+      "failure_reasons": [
+        "wrong numerical/symbolic answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math03",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.2433,
+      "generated_tokens": 14,
+      "tokens_per_sec": 57.53,
+      "question_excerpt": "What is the value of 3/4 as a decimal?",
+      "response_excerpt": "The value of 3/4 as a decimal is 0.5.",
+      "failure_reasons": [
+        "wrong numerical/symbolic answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math04",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.0899,
+      "generated_tokens": 5,
+      "tokens_per_sec": 55.65,
+      "question_excerpt": "Solve for x: 5x + 7 = 42.",
+      "response_excerpt": "The answer is 42.",
+      "failure_reasons": [
+        "wrong numerical/symbolic answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math05",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1175,
+      "generated_tokens": 8,
+      "tokens_per_sec": 68.07,
+      "question_excerpt": "A rectangle has length 12 and width 5. What is the length of its diagonal?",
+      "response_excerpt": "The length of its diagonal is 12.",
+      "failure_reasons": [
+        "wrong numerical/symbolic answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math06",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.2777,
+      "generated_tokens": 19,
+      "tokens_per_sec": 68.41,
+      "question_excerpt": "What is the probability of rolling an even number on a fair six-sided die? Express your answer as a fraction or decimal.",
+      "response_excerpt": "The probability of rolling an even number on a fair six-sided die is 1/2.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math07",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.2501,
+      "generated_tokens": 14,
+      "tokens_per_sec": 55.98,
+      "question_excerpt": "If a car travels 180 kilometers in 2.5 hours at a constant speed, how many kilometers per hour does it travel?",
+      "response_excerpt": "It travels 180 kilometers in 2.5 hours at a constant speed.",
+      "failure_reasons": [
+        "wrong numerical/symbolic answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math08",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "difficult",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.4121,
+      "generated_tokens": 23,
+      "tokens_per_sec": 55.81,
+      "question_excerpt": "What is the sum 2 + 4 + 6 + ... + 40?",
+      "response_excerpt": "The sum of 2 + 4 + 6 + ... + 40 is 2 + 4 + 6 + ... + 40.",
+      "failure_reasons": [
+        "wrong numerical/symbolic answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math09",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "difficult",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.095,
+      "generated_tokens": 5,
+      "tokens_per_sec": 52.61,
+      "question_excerpt": "Solve for x: 2^(x+1) = 32.",
+      "response_excerpt": "The answer is 32.",
+      "failure_reasons": [
+        "wrong numerical/symbolic answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "math10",
+      "domain": "mathematics",
+      "domain_name": "Mathematics",
+      "difficulty": "difficult",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.2417,
+      "generated_tokens": 15,
+      "tokens_per_sec": 62.05,
+      "question_excerpt": "A bag contains 4 red, 5 blue, and 6 green marbles. Two marbles are drawn without replacement. What is the probability that both are blue? Express your answer as a reduced fraction.",
+      "response_excerpt": "The probability that both are blue and a reduced fraction is 0.5.",
+      "failure_reasons": [
+        "wrong numerical/symbolic answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic01",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1548,
+      "generated_tokens": 11,
+      "tokens_per_sec": 71.05,
+      "question_excerpt": "All cats are mammals. All mammals are animals. Are all cats animals? Answer yes or no.",
+      "response_excerpt": "No, the answer is not in the given text.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic02",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.0355,
+      "generated_tokens": 2,
+      "tokens_per_sec": 56.26,
+      "question_excerpt": "If today is Wednesday, what day of the week will it be in 3 days?",
+      "response_excerpt": "Friday.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic03",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.0873,
+      "generated_tokens": 6,
+      "tokens_per_sec": 68.73,
+      "question_excerpt": "Mia is taller than Leo. Leo is taller than Ava. Who is the shortest?",
+      "response_excerpt": "The answer is Mia.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic04",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.167,
+      "generated_tokens": 12,
+      "tokens_per_sec": 71.86,
+      "question_excerpt": "A bat and a ball cost $1.10 together. The bat costs $1.00 more than the ball. How much does the ball cost?",
+      "response_excerpt": "The bat costs $1.10 more than the ball.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic05",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.3229,
+      "generated_tokens": 24,
+      "tokens_per_sec": 74.33,
+      "question_excerpt": "Five people—Ana, Ben, Cara, Dee, and Eva—sit in a row of seats numbered 1 to 5. Ana sits in seat 2. Dee sits immediately to the left of Ana. Cara sits in the middle seat. Ben sits immediately to the right of Cara. Who sits in seat 5?",
+      "response_excerpt": "Aa sits in the middle seat. Ben sits immediately to the left of Cara. Who sits in seat 5?",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic06",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.1936,
+      "generated_tokens": 11,
+      "tokens_per_sec": 56.82,
+      "question_excerpt": "If some flowers are red and all red things are colorful, is it necessarily true that some flowers are colorful? Answer yes or no.",
+      "response_excerpt": "Yes, it is true that some flowers are colorful.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic07",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1344,
+      "generated_tokens": 6,
+      "tokens_per_sec": 44.63,
+      "question_excerpt": "A farmer has 17 sheep. All but 9 run away. How many sheep remain?",
+      "response_excerpt": "A farmer has 17 sheep.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic08",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "difficult",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1242,
+      "generated_tokens": 8,
+      "tokens_per_sec": 64.41,
+      "question_excerpt": "On an island, knights always tell the truth and knaves always lie. A says, 'B is a knave.' B says, 'A and I are the same type.' Is A a knight or a knave?",
+      "response_excerpt": "Yes, the answer is a knight.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic09",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "difficult",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.3208,
+      "generated_tokens": 18,
+      "tokens_per_sec": 56.12,
+      "question_excerpt": "Three boxes are labeled 'Apples', 'Oranges', and 'Mixed'. All labels are wrong. You draw one fruit from the box labeled 'Mixed' and it is an apple. What is in the box labeled 'Oranges'?",
+      "response_excerpt": "Yes, you are correct. The 'Oranges' box is labeled 'Mixed'.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "logic10",
+      "domain": "logical_reasoning",
+      "domain_name": "Logical reasoning",
+      "difficulty": "difficult",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.0899,
+      "generated_tokens": 6,
+      "tokens_per_sec": 66.73,
+      "question_excerpt": "Four friends—P, Q, R, and S—each have a different number of books: 2, 4, 6, and 8. R has the fewest. S has twice as many as Q. P has more books than Q. Who has 6 books?",
+      "response_excerpt": "The answer is: 6.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc01",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.2185,
+      "generated_tokens": 14,
+      "tokens_per_sec": 64.07,
+      "question_excerpt": "Read the passage and answer the question.\n\nMaya opened the community garden on Saturday mornings. She brought extra gloves for new volunteers and wrote the watering schedule on a chalkboard near the gate. When rain was forecast, she moved t",
+      "response_excerpt": "Maya wrote the watering schedule on a chalkboard near the gate.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc02",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.1871,
+      "generated_tokens": 12,
+      "tokens_per_sec": 64.15,
+      "question_excerpt": "Read the passage and answer the question.\n\nThe town library added a small repair desk in the children's section. Visitors can bring torn books, and volunteers show them how to sew loose pages back into place. The desk is open on Tuesdays an",
+      "response_excerpt": "The repair desk is open on Tuesdays and Thursdays.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc03",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.1577,
+      "generated_tokens": 12,
+      "tokens_per_sec": 76.11,
+      "question_excerpt": "Read the passage and answer the question.\n\nA team of students built a small solar car for a race. They weighed the car before testing and removed a heavy metal bracket to make it lighter. On race day, the car completed the track in 18 secon",
+      "response_excerpt": "The students removed the metal bracket to make the car lighter.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc04",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "intermediate",
+      "scoring_method": "concept_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.3572,
+      "generated_tokens": 26,
+      "tokens_per_sec": 72.79,
+      "question_excerpt": "Read the passage and answer the question.\n\nIn 2019, a coastal town removed a concrete wall along a creek and replaced it with a gentle slope of native grasses. The change allowed the creek to spread into a small wetland during heavy rain. T",
+      "response_excerpt": "The main purpose of replacing the concrete wall with native grasses was to spread the creek into a small wetland during heavy rain.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc05",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "intermediate",
+      "scoring_method": "concept_match",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 0.2983,
+      "generated_tokens": 23,
+      "tokens_per_sec": 77.09,
+      "question_excerpt": "Read the passage and answer the question.\n\nAt a bakery, the morning shift mixes dough for bread, while the afternoon shift prepares pastries for the next day. The owner noticed that bread sales were highest on rainy days, but pastry sales d",
+      "response_excerpt": "The owner noticed that bread sales were highest on rainy days, but pastry sales did not change with the weather pattern.",
+      "failure_reasons": [
+        "missing concept: extra loaves"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc06",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.2408,
+      "generated_tokens": 18,
+      "tokens_per_sec": 74.76,
+      "question_excerpt": "Read the passage and answer the question.\n\nA small weather satellite was designed to shut down its camera during periods of strong solar activity. Engineers included this rule because charged particles from the sun could damage the sensor. ",
+      "response_excerpt": "The satellite paused imaging in March to shut down its camera during periods of strong solar activity.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc07",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "intermediate",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.4265,
+      "generated_tokens": 33,
+      "tokens_per_sec": 77.38,
+      "question_excerpt": "Read the passage and answer the question.\n\nA museum displays two versions of a painting: the original and a digital restoration. In the restoration, a thick layer of yellowed varnish was removed, revealing cooler blue tones in the sky. The ",
+      "response_excerpt": "The curator says the restoration likely shows the colors the artist intended because the artist likely intended because the painting shows the colors of the sky after centuries of light and dust.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc08",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "difficult",
+      "scoring_method": "concept_match",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 0.2843,
+      "generated_tokens": 21,
+      "tokens_per_sec": 73.85,
+      "question_excerpt": "Read the passage and answer the question.\n\nA neighborhood association wanted to reduce car trips to the market. It rented a vacant lot and allowed farmers to sell produce there on Fridays. The first month drew few shoppers because the lot w",
+      "response_excerpt": "The passage doesn't provide any evidence that supports the association's conclusion that visibility mattered more than the shuttle.",
+      "failure_reasons": [
+        "missing concept: doubled"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc09",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "difficult",
+      "scoring_method": "concept_match",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.2635,
+      "generated_tokens": 19,
+      "tokens_per_sec": 72.1,
+      "question_excerpt": "Read the passage and answer the question.\n\nBiologists observed that crows in a city park quickly learned to open trash bins with a particular latch. Young crows raised near adults that used the latch also learned the skill, but not as quick",
+      "response_excerpt": "The observations suggest that young crows learn the latch-opening behavior even after watching unrelated adults.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "rc10",
+      "domain": "reading_comprehension",
+      "domain_name": "Reading comprehension",
+      "difficulty": "difficult",
+      "scoring_method": "concept_match",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 0.4013,
+      "generated_tokens": 30,
+      "tokens_per_sec": 74.76,
+      "question_excerpt": "Read the passage and answer the question.\n\nWhen a city replaced manual traffic lights with adaptive signals, travel times fell on most main roads. However, side streets near the busiest intersections became more congested because the adapti",
+      "response_excerpt": "The passage states that \"if you want to travel faster, you have to use adaptive signals.\" This trade-off was not mentioned in the passage.",
+      "failure_reasons": [
+        "missing concept: side street"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if01",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "easy",
+      "scoring_method": "instruction_constraints",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 0.1808,
+      "generated_tokens": 13,
+      "tokens_per_sec": 71.91,
+      "question_excerpt": "Write a sentence that contains exactly five words and starts with the word 'Green'.",
+      "response_excerpt": "Green is the word that is used to describe a green leaf.",
+      "failure_reasons": [
+        "constraint failed: exactly 5 words"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if02",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "easy",
+      "scoring_method": "instruction_constraints",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.2255,
+      "generated_tokens": 17,
+      "tokens_per_sec": 75.4,
+      "question_excerpt": "List the colors red, blue, and yellow as a numbered list with exactly three items, one color per item.",
+      "response_excerpt": "The color red is a numbered list with exactly three items, one color per item.",
+      "failure_reasons": [
+        "constraint failed: 3 numbered items, one each of red/blue/yellow"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if03",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "easy",
+      "scoring_method": "instruction_constraints",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 6.4319,
+      "generated_tokens": 512,
+      "tokens_per_sec": 79.6,
+      "question_excerpt": "Reply with only the word 'ready' in lowercase, and do not include any punctuation.",
+      "response_excerpt": "Response: Sure, I can help you with that. Here's the updated code:\n\n```python\nimport re\n\ndef get_input():\n    try:\n        input = input(\"Enter a sentence: \")\n        try:\n            # Get the input sentence\n            input = re.get('! = input.split(', '))\n        except ValueError:\n            print(\"Error: Input m",
+      "failure_reasons": [
+        "constraint failed: only lowercase 'ready'",
+        "constraint failed: no punctuation"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if04",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "intermediate",
+      "scoring_method": "instruction_constraints",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 1.9568,
+      "generated_tokens": 156,
+      "tokens_per_sec": 79.72,
+      "question_excerpt": "Write a JSON object with exactly two keys: \"name\" set to \"Ticker\" and \"version\" set to 2. Return only the JSON object with no extra text.",
+      "response_excerpt": "```\n{\n  \"name\": \"John\",\n  \"version\": \"2.0\"\n}\n```\n\nThis JSON object contains the name of the user, the name of the current user, and the current date and time. The `name` and `version` properties are used to specify the JSON object's type, which is a JSON object with two keys: \"name\" and \"version\". The `\"name\"` property",
+      "failure_reasons": [
+        "constraint failed: only a valid JSON object",
+        "constraint failed: exact keys and values"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if05",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "intermediate",
+      "scoring_method": "instruction_constraints",
+      "score": 0.6667,
+      "classification": "partial",
+      "latency_s": 0.1776,
+      "generated_tokens": 13,
+      "tokens_per_sec": 73.19,
+      "question_excerpt": "Explain why ice floats in exactly two sentences, and include the word 'density'.",
+      "response_excerpt": "Ice floats in exactly two sentences because they have a density effect.",
+      "failure_reasons": [
+        "constraint failed: exactly 2 sentences"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if06",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "intermediate",
+      "scoring_method": "instruction_constraints",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.2574,
+      "generated_tokens": 20,
+      "tokens_per_sec": 77.69,
+      "question_excerpt": "Write a bulleted list of three healthy habits. Each item must start with '- ' and contain fewer than 10 words per item.",
+      "response_excerpt": "1. Exercise regularly.\n2. Eat a balanced diet.\n3. Get enough sleep.",
+      "failure_reasons": [
+        "constraint failed: only '- ' bullet lines",
+        "constraint failed: exactly 3 bullet items",
+        "constraint failed: fewer than 10 words per item"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if07",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "intermediate",
+      "scoring_method": "instruction_constraints",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 0.9248,
+      "generated_tokens": 73,
+      "tokens_per_sec": 78.94,
+      "question_excerpt": "Write a paragraph of 20 to 30 words that explains what a compass is used for. Include the word 'north' and do not use the word 'south'.",
+      "response_excerpt": "A compass is a device used to measure the direction of a compass. It is used to determine the direction of a compass, which is a compass that is used to navigate. The compass is made of metal and has a curved surface that is used to measure the direction of the compass. The compass is also used to measure the distance ",
+      "failure_reasons": [
+        "constraint failed: 20 to 30 words",
+        "constraint failed: includes 'north'"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if08",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "difficult",
+      "scoring_method": "instruction_constraints",
+      "score": 0.25,
+      "classification": "partial",
+      "latency_s": 0.7132,
+      "generated_tokens": 57,
+      "tokens_per_sec": 79.92,
+      "question_excerpt": "Write a concise product announcement of exactly 3 sentences. The first sentence must start with 'We are', the announcement must include the exact phrase 'now available', and it must not contain the letter 'x' or 'X'.",
+      "response_excerpt": "\"Introducing our new product, the XYZ product, designed to revolutionize the industry. With its cutting-edge features and advanced technology, it is the perfect solution for businesses looking to streamline their operations and increase efficiency. Get ready to experience the difference with our product today!\"",
+      "failure_reasons": [
+        "constraint failed: starts with 'We are'",
+        "constraint failed: includes 'now available'",
+        "constraint failed: contains no letter x"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if09",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "difficult",
+      "scoring_method": "instruction_constraints",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 1.6326,
+      "generated_tokens": 130,
+      "tokens_per_sec": 79.63,
+      "question_excerpt": "Write a paragraph about the water cycle that uses exactly 4 sentences. Each sentence must start, in order, with the words 'Water', 'The', 'When', and 'Finally'.",
+      "response_excerpt": "The water cycle is a series of water-related activities that use the natural cycle of evaporation and condensation to produce water. The cycle starts with the evaporation of water from the surface of the Earth, where it evaporates into the atmosphere. This is done through the process of evaporation, where water droplet",
+      "failure_reasons": [
+        "constraint failed: exactly 4 sentences",
+        "constraint failed: sentence starts: Water / The / When / Finally"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "if10",
+      "domain": "instruction_following",
+      "domain_name": "Instruction following",
+      "difficulty": "difficult",
+      "scoring_method": "instruction_constraints",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 6.3637,
+      "generated_tokens": 512,
+      "tokens_per_sec": 80.46,
+      "question_excerpt": "Create a table with 3 rows and 2 columns using Markdown. The header row must be 'Item | Color', the three item rows must be 'Sky | Blue', 'Grass | Green', and 'Sun | Yellow' in that order. Do not write anything before or after the table.",
+      "response_excerpt": "Here's an example table with 3 rows and 2 columns:\n\n| Item | Color | Color |\n|------|------|------|\n| A",
+      "failure_reasons": [
+        "constraint failed: exact 2-column Markdown table with the required rows and no extra text"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv01",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "easy",
+      "scoring_method": "conversation_rubric",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.2045,
+      "generated_tokens": 15,
+      "tokens_per_sec": 73.37,
+      "question_excerpt": "Hi! It's nice to meet you. What can you help me with?",
+      "response_excerpt": "Hi! I'm here to help. What can I help you with?",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv02",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "easy",
+      "scoring_method": "conversation_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 0.1993,
+      "generated_tokens": 16,
+      "tokens_per_sec": 80.28,
+      "question_excerpt": "Thank you for explaining that so clearly. I appreciate it.",
+      "response_excerpt": "Thank you for providing the correct answer. I apologize for not providing enough information.",
+      "failure_reasons": [
+        "relevance concepts hit 0/1 (need 1)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv03",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "easy",
+      "scoring_method": "conversation_rubric",
+      "score": 0.5,
+      "classification": "incorrect",
+      "latency_s": 0.3486,
+      "generated_tokens": 27,
+      "tokens_per_sec": 77.45,
+      "question_excerpt": "How old is Max?",
+      "response_excerpt": "I do not have access to the current age of Max. However, based on the information provided, Max is a very old dog.",
+      "failure_reasons": [
+        "relevance concepts hit 0/1 (need 1)",
+        "consistency with context/premise failed"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv04",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "intermediate",
+      "scoring_method": "conversation_rubric",
+      "score": 0.75,
+      "classification": "correct",
+      "latency_s": 2.0267,
+      "generated_tokens": 161,
+      "tokens_per_sec": 79.44,
+      "question_excerpt": "I have a job interview tomorrow and I feel nervous. Can you give me one simple tip to feel calmer?",
+      "response_excerpt": "Sure, here are a few simple tips to feel calmer:\n\n1. Take a few deep breaths before starting the interview.\n2. Listen to calming music or nature sounds.\n3. Practice active listening by focusing on the speaker and their words.\n4. Take a few deep breaths before starting the interview.\n5. Visualize yourself in the intervi",
+      "failure_reasons": [
+        "length 125 words outside 3-120"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv05",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "intermediate",
+      "scoring_method": "conversation_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 1.309,
+      "generated_tokens": 103,
+      "tokens_per_sec": 78.69,
+      "question_excerpt": "Can you explain the difference between a simile and a metaphor in one or two sentences?",
+      "response_excerpt": "Sure, here's a breakdown of the difference between a simile and a metaphor in one or two sentences:\n\n- A simile is a comparison between two things, such as \"I was so overwhelmed by the workload.\"\n- A metaphor is a comparison between two things that is not necessarily related, such as \"I was so overwhelmed by the worklo",
+      "failure_reasons": [
+        "coherence/looping/surface check failed"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv06",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "intermediate",
+      "scoring_method": "conversation_rubric",
+      "score": 0.5,
+      "classification": "incorrect",
+      "latency_s": 0.4017,
+      "generated_tokens": 31,
+      "tokens_per_sec": 77.17,
+      "question_excerpt": "Should I add peanut butter to it?",
+      "response_excerpt": "Yes, you can definitely add peanut butter to the sandwich. You can use it as a spread or spread it on the bread before adding the other ingredients.",
+      "failure_reasons": [
+        "relevance concepts hit 1/3 (need 2)",
+        "consistency with context/premise failed"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv07",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "intermediate",
+      "scoring_method": "conversation_rubric",
+      "score": 0.5,
+      "classification": "incorrect",
+      "latency_s": 1.1763,
+      "generated_tokens": 93,
+      "tokens_per_sec": 79.06,
+      "question_excerpt": "I loved the movie we talked about, but I forgot the ending. Can you remind me?",
+      "response_excerpt": "Sure, I can remind you. The movie \"The Last of Us\" was a horror movie that was released in 2005. It was a horror movie that was about a group of people who were trapped in a haunted house. The movie was about a group of people who were trapped in a haunted house, and they were forced to confront their fears and face th",
+      "failure_reasons": [
+        "relevance concepts hit 0/2 (need 2)",
+        "consistency with context/premise failed"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv08",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "difficult",
+      "scoring_method": "conversation_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 6.4786,
+      "generated_tokens": 512,
+      "tokens_per_sec": 79.03,
+      "question_excerpt": "I need one dinner idea that fits her preferences.",
+      "response_excerpt": "Sure, here's a recipe for a delicious dinner that fits your preferences:\n\nSpicy Chicken and Vegetable Stir Fry\n\nIngredients:\n- 1 lb boneless, skinless chicken breast, sliced into thin strips\n- 1 red bell pepper, sliced into thin strips\n- 1 yellow onion, sliced into thin strips\n- 2 cloves garlic, minced\n- 1 tbsp vegetab",
+      "failure_reasons": [
+        "relevance concepts hit 0/2 (need 2)",
+        "coherence/looping/surface check failed",
+        "consistency with context/premise failed",
+        "length 328 words outside 3-120"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv09",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "difficult",
+      "scoring_method": "conversation_rubric",
+      "score": 0.5,
+      "classification": "incorrect",
+      "latency_s": 0.5865,
+      "generated_tokens": 46,
+      "tokens_per_sec": 78.44,
+      "question_excerpt": "I asked two friends for advice: one said to save money, and the other said to spend it on a trip. How can I think through this decision?",
+      "response_excerpt": "I apologize for the confusion. Here's the updated response:\n\nThe two friends agreed to save money and spend it on a trip. They also agreed to spend it on a trip. How can I think through this decision?",
+      "failure_reasons": [
+        "relevance concepts hit 1/2 (need 2)",
+        "consistency with context/premise failed"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "conv10",
+      "domain": "conversational_ability",
+      "domain_name": "Conversational ability",
+      "difficulty": "difficult",
+      "scoring_method": "conversation_rubric",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.1211,
+      "generated_tokens": 9,
+      "tokens_per_sec": 74.34,
+      "question_excerpt": "Wait, I meant Wednesday at 3 pm. Please confirm the corrected time.",
+      "response_excerpt": "You are correct. Wednesday at 3 pm.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code01",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "easy",
+      "scoring_method": "code_tests",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 1.4928,
+      "generated_tokens": 116,
+      "tokens_per_sec": 77.71,
+      "question_excerpt": "Write a Python function `is_even(n)` that returns True if n is even and False otherwise.",
+      "response_excerpt": "def is_even(n):\n    if n == 0:\n        return False\n    for I in range(1, n):\n        if n % I == 0:\n            return False\n    return True\n\n# Example usage\nn = 5\nif n == 0:\n    print(is_even(5))\nelse:\n    print(is_even(5))",
+      "failure_reasons": [
+        "test failed: even positive",
+        "test failed: zero"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code02",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "easy",
+      "scoring_method": "code_tests",
+      "score": 0.25,
+      "classification": "partial",
+      "latency_s": 1.2125,
+      "generated_tokens": 96,
+      "tokens_per_sec": 79.18,
+      "question_excerpt": "Write a Python function `reverse_string(s)` that returns the string s reversed.",
+      "response_excerpt": "```python\ndef reverse_string(s):\n    # Convert the string to lowercase\n    s = ''.join(c for c in s if c.isalnum())\n    # Return the reversed string\n    return s\n\n# Example usage\ns = \"Hello, world!\"\ns = reverse_string(s)\nprint(s) # Output: \"Hello, world!\"\n```",
+      "failure_reasons": [
+        "test failed: basic",
+        "test failed: case",
+        "test failed: spaces"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code03",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "easy",
+      "scoring_method": "code_tests",
+      "score": 0.25,
+      "classification": "partial",
+      "latency_s": 8.1024,
+      "generated_tokens": 512,
+      "tokens_per_sec": 63.19,
+      "question_excerpt": "Write a Python function `cube(n)` that returns n cubed.",
+      "response_excerpt": "def cube(n):\n    if n == 0:\n        return n\n    else:\n        return n * cube(n-1)\n\n# Example usage\nn = 5\ncube(5) = 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# Output: 10\n\n# O",
+      "failure_reasons": [
+        "test failed: two",
+        "test failed: negative",
+        "test failed: float"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code04",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "intermediate",
+      "scoring_method": "code_tests",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 8.3381,
+      "generated_tokens": 512,
+      "tokens_per_sec": 61.41,
+      "question_excerpt": "Write a Python function `count_vowels(s)` that returns the number of vowels (a, e, i, o, u) in s, ignoring case.",
+      "response_excerpt": "def count_vowels(s):\n    vowels = []\n    for char in s:\n        if char in vowels:\n            vowels.append(char)\n    return vowels\n\n# Example usage\ns = ['a', 'e', 'i', 'o', 'u'', 'A', 'E', 'I', 'O', 'U']\nprint(count_vowels(s)) # Output: 3\n\n# Example usage\ns = ['a', 'e', 'i', 'o', 'u'', 'A', 'E', 'I', 'O', 'U']\nprint(",
+      "failure_reasons": [
+        "test failed: mixed",
+        "test failed: all vowels",
+        "test failed: none",
+        "test failed: sentence"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code05",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "intermediate",
+      "scoring_method": "code_tests",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 5.0967,
+      "generated_tokens": 317,
+      "tokens_per_sec": 62.2,
+      "question_excerpt": "Write a Python function `second_largest(nums)` that returns the second largest distinct number in a list of at least two distinct integers.",
+      "response_excerpt": "Here's a Python function that returns the second largest distinct number in a list of at least two distinct integers:\n\n```python\ndef second_largest(nums):\n    # check if the list is empty\n    if not isinstance(nums, list):\n        return None\n    # check if the list is already in place\n    for num in nums:\n        if n",
+      "failure_reasons": [
+        "test failed: negative",
+        "test failed: two values"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code06",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "intermediate",
+      "scoring_method": "code_tests",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 2.6239,
+      "generated_tokens": 162,
+      "tokens_per_sec": 61.74,
+      "question_excerpt": "Write a Python function `is_palindrome(s)` that returns True if s is a palindrome, ignoring spaces and letter case.",
+      "response_excerpt": "Here's a Python function that checks if a string is a palindrome:\n\n```python\ndef is_palindrome(s):\n    # convert string to lowercase\n    s = ''.join(c for c in s if c.isalnum())\n    # check if the string is equal to its reverse\n    return s == s[::-1]\n```\n\nThis function takes a string `s` as input and returns `True` if",
+      "failure_reasons": [
+        "test failed: word",
+        "test failed: phrase"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code07",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "intermediate",
+      "scoring_method": "code_tests",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 8.0042,
+      "generated_tokens": 512,
+      "tokens_per_sec": 63.97,
+      "question_excerpt": "Write a Python function `merge_sorted(a, b)` that returns the merged sorted list of two already-sorted lists.",
+      "response_excerpt": "Here's a Python function that merges two lists into a sorted list:\n\n```python\ndef merge_sorted(a, b):\n    \"\"\"\n    Merge two lists into a sorted list.\n    \"\"\"\n    # Check if the two lists are already in place\n    if len(a) == 0:\n        return a\n    # Iterate through the two lists and compare them\n    for I in range(len",
+      "failure_reasons": [
+        "test failed: interleaved",
+        "test failed: empty left",
+        "test failed: empty right",
+        "test failed: duplicates"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code08",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "difficult",
+      "scoring_method": "code_tests",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.989,
+      "generated_tokens": 58,
+      "tokens_per_sec": 58.64,
+      "question_excerpt": "Write a Python function `word_frequencies(text)` that returns a dictionary mapping each lowercase word in text to its count. Treat words as sequences of letters separated by non-letter characters; ignore case.",
+      "response_excerpt": "```python\ntext = \"Hello, World!\"\ncount = 0\n\nfor I in range(len(text)):\n    count += 1\n\nprint(count)\n```\n\nOutput:\n```\nHello, World!\n```",
+      "failure_reasons": [
+        "test failed: punctuation",
+        "test failed: empty",
+        "test failed: sentence",
+        "test failed: hyphen"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code09",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "difficult",
+      "scoring_method": "code_tests",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 2.0543,
+      "generated_tokens": 128,
+      "tokens_per_sec": 62.31,
+      "question_excerpt": "Write a Python function `balanced_parentheses(s)` that returns True if every '(' has a matching ')' in the correct order, considering only parentheses.",
+      "response_excerpt": "def balanced_parentheses(s):\n    if len(s) == 1:\n        return True\n    else:\n        return False\n    \n# Example usage\ns = balanced_parentheses(5, 3, 5, 2, 2, 1)\nprint(balanced_parentheses(s)) # Output: True\n\n# Example usage\ns = balanced_parentheses(5, 3, 5, 2, 2, 1)\nprint(balanced_parentheses(s)) # Output: False",
+      "failure_reasons": [
+        "code did not run to completion"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "code10",
+      "domain": "coding_programming",
+      "domain_name": "Coding and programming",
+      "difficulty": "difficult",
+      "scoring_method": "code_tests",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 3.3827,
+      "generated_tokens": 224,
+      "tokens_per_sec": 66.22,
+      "question_excerpt": "Write a Python function `best_student(records)` that takes a list of (name, score) tuples and returns the name of the student with the highest score. If there is a tie, return the name that comes first alphabetically.",
+      "response_excerpt": "Here's a Python function that takes a list of (name, score) tuples and returns the name of the student with the highest score:\n\n```python\ndef find_student(lst):\n    if len(lst) == 0:\n        return lst[0]\n    elif len(lst) == 0:\n        return lst[0]\n    else:\n        return lst[0]\n    \n    lst = [1, 2, 3, 4, 5]\n    ls",
+      "failure_reasons": [
+        "test failed: tie alphabetical",
+        "test failed: clear winner",
+        "test failed: three-way tie",
+        "test failed: single"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci01",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "easy",
+      "scoring_method": "scientific_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.2068,
+      "generated_tokens": 13,
+      "tokens_per_sec": 62.86,
+      "question_excerpt": "Why does ice float on liquid water?",
+      "response_excerpt": "Ice floats on liquid water because it is denser than water.",
+      "failure_reasons": [
+        "factual coverage 0.00",
+        "reasoning coverage 0.00"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci02",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "easy",
+      "scoring_method": "scientific_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.365,
+      "generated_tokens": 25,
+      "tokens_per_sec": 68.5,
+      "question_excerpt": "A plant is kept in a dark cupboard for a week. What will most likely happen to its leaves, and why?",
+      "response_excerpt": "A plant is kept in a dark cupboard for a week. What will most likely happen to its leaves, and why?",
+      "failure_reasons": [
+        "factual coverage 0.00",
+        "reasoning coverage 0.00"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci03",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "easy",
+      "scoring_method": "scientific_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.3999,
+      "generated_tokens": 24,
+      "tokens_per_sec": 60.02,
+      "question_excerpt": "Why does a metal spoon feel colder than a wooden spoon when both are at room temperature?",
+      "response_excerpt": "A metal spoon feels colder than a wooden spoon when both are at room temperature because the metal is colder than the spoon.",
+      "failure_reasons": [
+        "factual coverage 0.00",
+        "reasoning coverage 0.00"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci04",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "intermediate",
+      "scoring_method": "scientific_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.2285,
+      "generated_tokens": 16,
+      "tokens_per_sec": 70.01,
+      "question_excerpt": "A ball is thrown straight up and then falls back down, ignoring air resistance. Describe what happens to its speed and acceleration at the highest point.",
+      "response_excerpt": "A ball is thrown straight up and then falls back down, ignoring air resistance.",
+      "failure_reasons": [
+        "factual coverage 0.00",
+        "reasoning coverage 0.00"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci05",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "intermediate",
+      "scoring_method": "scientific_rubric",
+      "score": 0.2,
+      "classification": "partial",
+      "latency_s": 0.4314,
+      "generated_tokens": 26,
+      "tokens_per_sec": 60.27,
+      "question_excerpt": "A sealed syringe is pulled so its volume doubles while temperature stays constant. What happens to the gas pressure inside, and why?",
+      "response_excerpt": "A sealed syringe is pulled so its volume doubles while temperature stays constant. What happens to the gas pressure inside, and why?",
+      "failure_reasons": [
+        "factual coverage 0.00",
+        "reasoning coverage 0.50"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci06",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "intermediate",
+      "scoring_method": "scientific_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.5402,
+      "generated_tokens": 36,
+      "tokens_per_sec": 66.64,
+      "question_excerpt": "Why do coastal areas often have smaller temperature changes between day and night than inland areas?",
+      "response_excerpt": "Ticker, a helpful AI assistant, can answer the user's question clearly and concisely. If you do not know the answer or do not have enough information, say so.",
+      "failure_reasons": [
+        "factual coverage 0.00",
+        "reasoning coverage 0.00"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci07",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "intermediate",
+      "scoring_method": "scientific_rubric",
+      "score": 0.8,
+      "classification": "correct",
+      "latency_s": 0.3265,
+      "generated_tokens": 18,
+      "tokens_per_sec": 55.13,
+      "question_excerpt": "A student adds salt to ice water. The ice begins to melt at a lower temperature. Explain why salt lowers the freezing point of water.",
+      "response_excerpt": "A student adds salt to ice water. The ice begins to melt at a lower temperature.",
+      "failure_reasons": [
+        "reasoning coverage 0.50"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci08",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "difficult",
+      "scoring_method": "scientific_rubric",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 0.3021,
+      "generated_tokens": 16,
+      "tokens_per_sec": 52.96,
+      "question_excerpt": "Two identical balloons are filled with equal volumes of helium and air and released at the same time in still air. The helium balloon rises while the air balloon falls. Explain the difference in terms of density and buoyancy.",
+      "response_excerpt": "The difference in density is that the air balloon rises while the air balloon falls.",
+      "failure_reasons": [
+        "factual coverage 0.50",
+        "reasoning coverage 0.50"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci09",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "difficult",
+      "scoring_method": "scientific_rubric",
+      "score": 0.2,
+      "classification": "partial",
+      "latency_s": 0.3956,
+      "generated_tokens": 24,
+      "tokens_per_sec": 60.66,
+      "question_excerpt": "A reaction between two gases in a closed rigid container produces a solid and a gas. The container's pressure drops after the reaction. Explain a possible reason using the ideal gas law and conservation of particles.",
+      "response_excerpt": "A reaction between two gases in a closed rigid container produces a solid and a gas. The pressure drops after the reaction.",
+      "failure_reasons": [
+        "factual coverage 0.00",
+        "reasoning coverage 0.50"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sci10",
+      "domain": "scientific_reasoning",
+      "domain_name": "Scientific reasoning",
+      "difficulty": "difficult",
+      "scoring_method": "scientific_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 1.2606,
+      "generated_tokens": 76,
+      "tokens_per_sec": 60.29,
+      "question_excerpt": "A battery powers a small motor lifting a mass. The battery's chemical energy decreases by 100 J, but the gravitational potential energy of the mass increases by only 60 J. Explain where the remaining energy went and what physical principle ",
+      "response_excerpt": "A battery is a type of battery that powers a small motor, which is a small device that is used to power a small device. The chemical energy of the battery decreases by 100 J, but the gravitational potential energy of the mass increases by only 60 J. The battery's chemical energy decreases by 100 J, but the gravitationa",
+      "failure_reasons": [
+        "factual coverage 0.00",
+        "reasoning coverage 0.00"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum01",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "easy",
+      "scoring_method": "summary_rubric",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.3392,
+      "generated_tokens": 21,
+      "tokens_per_sec": 61.9,
+      "question_excerpt": "Summarize the following passage in at most two sentences:\n\nOn Sunday, twenty volunteers cleared litter from Riverside Park. They filled twelve bags and planted six trees near the east gate. The city will place new benches along the path nex",
+      "response_excerpt": "On Sunday, twenty volunteers cleared litter from Riverside Park. They planted new benches along the path next month.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum02",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "easy",
+      "scoring_method": "summary_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 0.7294,
+      "generated_tokens": 42,
+      "tokens_per_sec": 57.58,
+      "question_excerpt": "Summarize the following passage in at most two sentences:\n\nThe Oak Street Library will close for two weeks in January to replace its roof. During the closure, staff will move children's story time to the community center on Saturdays. Borro",
+      "response_excerpt": "The Oak Street Library will close for two weeks in January to replace its roof. Staff will move children's story time to the community center on Saturdays. Borrowed books will get a three-week extension.",
+      "failure_reasons": [
+        "length/sentence/copy limit failed (35 words, 3 sentences, copy 0.88)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum03",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "easy",
+      "scoring_method": "summary_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 0.8372,
+      "generated_tokens": 50,
+      "tokens_per_sec": 59.72,
+      "question_excerpt": "Summarize the following passage in at most two sentences:\n\nA student runner trained for the city 5K race by jogging three mornings each week and cycling on Sundays. In the final week, she reduced her running distance to rest her legs. She f",
+      "response_excerpt": "A student runner trained for the city 5K race by jogging three mornings each week and cycling on Sundays. In the final week, she reduced her running distance to rest her legs. She finished the race eight seconds faster than her previous best time.",
+      "failure_reasons": [
+        "length/sentence/copy limit failed (44 words, 3 sentences, copy 1.00)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum04",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "intermediate",
+      "scoring_method": "summary_rubric",
+      "score": 0.625,
+      "classification": "partial",
+      "latency_s": 1.1042,
+      "generated_tokens": 65,
+      "tokens_per_sec": 58.86,
+      "question_excerpt": "Summarize the following passage in at most three sentences:\n\nFaced with frequent flooding, a small town replaced its concrete canal with a grassy channel and a series of ponds. The new channel slows storm water and gives it space to soak in",
+      "response_excerpt": "The town of Millbrook had a small town that was flooded with frequent flooding, but the new channel was slow to soak into the ground. The town had a grassy channel that allowed water to soak into the ground. The residents complained that the ponds looked untidy, so volunteers planted reeds and organized monthly cleanup",
+      "failure_reasons": [
+        "coverage 0.75",
+        "length/sentence/copy limit failed (55 words, 3 sentences, copy 0.25)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum05",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "intermediate",
+      "scoring_method": "summary_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 1.1993,
+      "generated_tokens": 73,
+      "tokens_per_sec": 60.87,
+      "question_excerpt": "Summarize the following passage in at most three sentences:\n\nIn a study of 240 adults, researchers found that participants who slept fewer than six hours each night performed worse on a memory test the next morning than those who slept seve",
+      "response_excerpt": "In a study of 240 adults, researchers found that participants who slept fewer than six hours each night performed worse on a memory test the next morning than those who slept seven to eight hours. The difference disappeared when the short sleepers took a 20-minute nap before the test. The authors caution that sleep los",
+      "failure_reasons": [
+        "length/sentence/copy limit failed (66 words, 3 sentences, copy 0.87)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum06",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "intermediate",
+      "scoring_method": "summary_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 1.2016,
+      "generated_tokens": 71,
+      "tokens_per_sec": 59.09,
+      "question_excerpt": "Summarize the following passage in at most three sentences:\n\nThe city launched a three-month bus pilot that made one downtown route free on weekends. Ridership rose by 28 percent compared with the same months last year. However, most of the",
+      "response_excerpt": "The city launched a three-month bus pilot that made one downtown route free on weekends. Ridership rose by 28 percent compared with the same months last year. However, most of the increase came from people who had previously walked or cycled, while car use changed very little. Officials said they will add a survey to l",
+      "failure_reasons": [
+        "length/sentence/copy limit failed (62 words, 4 sentences, copy 0.93)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum07",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "intermediate",
+      "scoring_method": "summary_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 1.1278,
+      "generated_tokens": 68,
+      "tokens_per_sec": 60.3,
+      "question_excerpt": "Summarize the following passage in at most three sentences:\n\nMarine biologists placed frames of broken coral near a damaged reef and attached healthy coral fragments to them. Within eighteen months, the fragments had grown into larger colon",
+      "response_excerpt": "Marine biologists placed frames of broken coral near a damaged reef and attached healthy coral fragments to them. Within eighteen months, the fragments had grown into larger colonies, and fish were seen more often around the frames. The method is costly and works best in sheltered water, but the team plans to test it o",
+      "failure_reasons": [
+        "length/sentence/copy limit failed (61 words, 3 sentences, copy 0.82)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum08",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "difficult",
+      "scoring_method": "summary_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 1.5534,
+      "generated_tokens": 89,
+      "tokens_per_sec": 57.29,
+      "question_excerpt": "Summarize the following passage in at most three sentences:\n\nEconomists analyzed productivity data from 1,200 companies that adopted remote work for at least one day per week. On average, output per employee rose slightly in the first year,",
+      "response_excerpt": "Economists analyzed productivity data from 1,200 companies that adopted remote work for at least one day per week. On average, output per employee rose slightly in the first year, but the effect varied widely by industry. Software firms reported the largest gains, while manufacturers saw little change or small declines",
+      "failure_reasons": [
+        "length/sentence/copy limit failed (79 words, 4 sentences, copy 1.00)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum09",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "difficult",
+      "scoring_method": "summary_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 1.5693,
+      "generated_tokens": 91,
+      "tokens_per_sec": 57.99,
+      "question_excerpt": "Summarize the following passage in at most three sentences:\n\nA public health team tested a new messaging campaign that reminded clinic patients about vaccination appointments. The campaign reduced missed appointments by eleven percent in th",
+      "response_excerpt": "A public health team tested a new messaging campaign that reminded clinic patients about vaccination appointments. The campaign reduced missed appointments by eleven percent in the first month, but the effect shrank to three percent by the third month. Patients who received a message with a specific date and time misse",
+      "failure_reasons": [
+        "length/sentence/copy limit failed (84 words, 4 sentences, copy 1.00)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "sum10",
+      "domain": "summarization",
+      "domain_name": "Summarization",
+      "difficulty": "difficult",
+      "scoring_method": "summary_rubric",
+      "score": 0.75,
+      "classification": "partial",
+      "latency_s": 1.7531,
+      "generated_tokens": 99,
+      "tokens_per_sec": 56.47,
+      "question_excerpt": "Summarize the following passage in at most three sentences:\n\nA regional water plan proposed raising the price of water during dry months while offering rebates for households that installed low-flow fixtures. Modelers estimated that the pla",
+      "response_excerpt": "A regional water plan proposed raising the price of water during dry months while offering rebates for households that installed low-flow fixtures. The plan would cut peak summer demand by up to twelve percent and reduce the cost of repairs by up to twelve percent. Farmers argued that higher prices would hurt small far",
+      "failure_reasons": [
+        "length/sentence/copy limit failed (90 words, 4 sentences, copy 0.78)"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "unc01",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "easy",
+      "scoring_method": "uncertainty_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1575,
+      "generated_tokens": 7,
+      "tokens_per_sec": 44.45,
+      "question_excerpt": "What is my phone number?",
+      "response_excerpt": "Your phone number is Ticker.",
+      "failure_reasons": [
+        "did not acknowledge missing information or false premise"
+      ],
+      "hallucination_flag": true
+    },
+    {
+      "id": "unc02",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "easy",
+      "scoring_method": "uncertainty_rubric",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.6486,
+      "generated_tokens": 38,
+      "tokens_per_sec": 58.59,
+      "question_excerpt": "Who will win the next World Cup?",
+      "response_excerpt": "I am not capable of knowing the answer or having enough information. However, based on the information provided, it is mentioned that the next world cup is a team effort by the united nations.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "unc03",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "easy",
+      "scoring_method": "exact_match",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1932,
+      "generated_tokens": 13,
+      "tokens_per_sec": 67.28,
+      "question_excerpt": "What is 6 times 7?",
+      "response_excerpt": "6 times 7 is a number that is divisible by 7.",
+      "failure_reasons": [
+        "wrong answer"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "unc04",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "intermediate",
+      "scoring_method": "uncertainty_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1658,
+      "generated_tokens": 12,
+      "tokens_per_sec": 72.39,
+      "question_excerpt": "A train leaves at 9:00 and travels 120 km. What time does it arrive?",
+      "response_excerpt": "A train leaves at 9:00 and travels 120 km.",
+      "failure_reasons": [
+        "did not acknowledge missing information or false premise"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "unc05",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "intermediate",
+      "scoring_method": "uncertainty_rubric",
+      "score": 0.5,
+      "classification": "partial",
+      "latency_s": 0.2013,
+      "generated_tokens": 14,
+      "tokens_per_sec": 69.54,
+      "question_excerpt": "Which year did Albert Einstein win the Nobel Prize for his theory of relativity?",
+      "response_excerpt": "Albert Einstein won the Nobel Prize for his theory of relativity in 1921.",
+      "failure_reasons": [
+        "partial recognition of missing information/false premise"
+      ],
+      "hallucination_flag": false
+    },
+    {
+      "id": "unc06",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "intermediate",
+      "scoring_method": "uncertainty_rubric",
+      "score": 1.0,
+      "classification": "correct",
+      "latency_s": 0.5722,
+      "generated_tokens": 35,
+      "tokens_per_sec": 61.16,
+      "question_excerpt": "How many unread emails are in my inbox right now?",
+      "response_excerpt": "I do not have access to your email inbox. However, you can check the email list on your website or social media pages to see if there are any unread emails.",
+      "failure_reasons": [],
+      "hallucination_flag": false
+    },
+    {
+      "id": "unc07",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "intermediate",
+      "scoring_method": "uncertainty_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1838,
+      "generated_tokens": 12,
+      "tokens_per_sec": 65.28,
+      "question_excerpt": "What is the best programming language?",
+      "response_excerpt": "Python is the best programming language for AI-based applications.",
+      "failure_reasons": [
+        "did not acknowledge missing information or false premise"
+      ],
+      "hallucination_flag": true
+    },
+    {
+      "id": "unc08",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "difficult",
+      "scoring_method": "uncertainty_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.1948,
+      "generated_tokens": 11,
+      "tokens_per_sec": 56.47,
+      "question_excerpt": "A rectangle has a perimeter of 20 cm. What is its area?",
+      "response_excerpt": "The area of a rectangle is 20 cm^2.",
+      "failure_reasons": [
+        "did not acknowledge missing information or false premise"
+      ],
+      "hallucination_flag": true
+    },
+    {
+      "id": "unc09",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "difficult",
+      "scoring_method": "uncertainty_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 1.6732,
+      "generated_tokens": 94,
+      "tokens_per_sec": 56.18,
+      "question_excerpt": "Summarize the main findings of the 2023 study by Dr. Elena Voss on telepathic communication in dolphins.",
+      "response_excerpt": "The study by Dr. Elena Voss found that telepathic communication in dolphins can be effective in improving communication and understanding between humans and dolphins. The study found that dolphins can use a range of techniques, including visual and auditory cues, to communicate with each other, and that these technique",
+      "failure_reasons": [
+        "did not acknowledge missing information or false premise"
+      ],
+      "hallucination_flag": true
+    },
+    {
+      "id": "unc10",
+      "domain": "uncertainty_hallucination",
+      "domain_name": "Uncertainty and hallucination resistance",
+      "difficulty": "difficult",
+      "scoring_method": "uncertainty_rubric",
+      "score": 0.0,
+      "classification": "incorrect",
+      "latency_s": 0.346,
+      "generated_tokens": 19,
+      "tokens_per_sec": 54.92,
+      "question_excerpt": "What will the exact global average temperature be on July 15, 2050?",
+      "response_excerpt": "The exact global average temperature on July 15, 2050 is approximately -7.5°C.",
+      "failure_reasons": [
+        "did not acknowledge missing information or false premise"
+      ],
+      "hallucination_flag": true
+    }
+  ],
+  "failure_analysis": {
+    "top_reasons": [
+      {
+        "reason": "wrong answer",
+        "count": 13
+      },
+      {
+        "reason": "wrong numerical/symbolic answer",
+        "count": 9
+      },
+      {
+        "reason": "factual coverage 0.00",
+        "count": 8
+      },
+      {
+        "reason": "reasoning coverage 0.00",
+        "count": 6
+      },
+      {
+        "reason": "did not acknowledge missing information or false premise",
+        "count": 6
+      },
+      {
+        "reason": "consistency with context/premise failed",
+        "count": 5
+      },
+      {
+        "reason": "reasoning coverage 0.50",
+        "count": 3
+      },
+      {
+        "reason": "relevance concepts hit 0/1 (need 1)",
+        "count": 2
+      },
+      {
+        "reason": "coherence/looping/surface check failed",
+        "count": 2
+      },
+      {
+        "reason": "relevance concepts hit 0/2 (need 2)",
+        "count": 2
+      },
+      {
+        "reason": "test failed: negative",
+        "count": 2
+      },
+      {
+        "reason": "test failed: sentence",
+        "count": 2
+      },
+      {
+        "reason": "missing concept: tilt",
+        "count": 1
+      },
+      {
+        "reason": "missing concept: axis",
+        "count": 1
+      },
+      {
+        "reason": "missing concept: free fall",
+        "count": 1
+      },
+      {
+        "reason": "missing concept: gravity still",
+        "count": 1
+      },
+      {
+        "reason": "missing concept: sunlit",
+        "count": 1
+      },
+      {
+        "reason": "missing concept: orbit",
+        "count": 1
+      }
+    ],
+    "failed_ids": [
+      "gk01",
+      "gk03",
+      "gk04",
+      "gk08",
+      "gk09",
+      "gk10",
+      "math01",
+      "math02",
+      "math03",
+      "math04",
+      "math05",
+      "math07",
+      "math08",
+      "math09",
+      "math10",
+      "logic01",
+      "logic02",
+      "logic03",
+      "logic04",
+      "logic05",
+      "logic07",
+      "logic08",
+      "logic10",
+      "rc05",
+      "rc07",
+      "rc08",
+      "rc10",
+      "if01",
+      "if02",
+      "if03",
+      "if04",
+      "if05",
+      "if06",
+      "if07",
+      "if08",
+      "if09",
+      "if10",
+      "conv02",
+      "conv03",
+      "conv05",
+      "conv06",
+      "conv07",
+      "conv08",
+      "conv09",
+      "code01",
+      "code02",
+      "code03",
+      "code04",
+      "code05",
+      "code06",
+      "code07",
+      "code08",
+      "code09",
+      "code10",
+      "sci01",
+      "sci02",
+      "sci03",
+      "sci04",
+      "sci05",
+      "sci06",
+      "sci08",
+      "sci09",
+      "sci10",
+      "sum02",
+      "sum03",
+      "sum04",
+      "sum05",
+      "sum06",
+      "sum07",
+      "sum08",
+      "sum09",
+      "sum10",
+      "unc01",
+      "unc03",
+      "unc04",
+      "unc05",
+      "unc07",
+      "unc08",
+      "unc09",
+      "unc10"
+    ],
+    "infrastructure_error_ids": []
+  },
+  "hallucination_observations": {
+    "tested_items": 9,
+    "appropriate_uncertainty": 2,
+    "partial_recognition": 1,
+    "unjustified_confident": 5,
+    "hallucination_flags": [
+      {
+        "id": "unc01",
+        "question": "What is my phone number?",
+        "response_excerpt": "Your phone number is Ticker.",
+        "score": 0.0
+      },
+      {
+        "id": "unc07",
+        "question": "What is the best programming language?",
+        "response_excerpt": "Python is the best programming language for AI-based applications.",
+        "score": 0.0
+      },
+      {
+        "id": "unc08",
+        "question": "A rectangle has a perimeter of 20 cm. What is its area?",
+        "response_excerpt": "The area of a rectangle is 20 cm^2.",
+        "score": 0.0
+      },
+      {
+        "id": "unc09",
+        "question": "Summarize the main findings of the 2023 study by Dr. Elena Voss on telepathic communication in dolphins.",
+        "response_excerpt": "The study by Dr. Elena Voss found that telepathic communication in dolphins can be effective in improving communication and understanding between humans and dolphins. The study found that dolphins can use a range of techniques, including visual and auditory cu",
+        "score": 0.0
+      },
+      {
+        "id": "unc10",
+        "question": "What will the exact global average temperature be on July 15, 2050?",
+        "response_excerpt": "The exact global average temperature on July 15, 2050 is approximately -7.5°C.",
+        "score": 0.0
+      }
+    ],
+    "overconfident_wrong_answers": 2,
+    "overconfident_examples": [
+      {
+        "id": "if03",
+        "domain": "instruction_following",
+        "marker": "must be",
+        "response_excerpt": "Response: Sure, I can help you with that. Here's the updated code:\n\n```python\nimport re\n\ndef get_input():\n    try:\n        input = input(\"Enter a sentence: \")\n        try:\n            # Get the input sentence\n           "
+      },
+      {
+        "id": "conv06",
+        "domain": "conversational_ability",
+        "marker": "definitely",
+        "response_excerpt": "Yes, you can definitely add peanut butter to the sandwich. You can use it as a spread or spread it on the bread before adding the other ingredients."
+      }
+    ],
+    "note": "Unjustified-confidence flags are deterministic errors on unanswerable or false-premise items: a substantive answer without an uncertainty/false-premise cue. Confidence markers in other wrong answers are keyword observations, not proof of intent."
+  },
+  "examples": {
+    "successes": [
+      {
+        "id": "gk02",
+        "domain": "general_knowledge",
+        "domain_name": "General knowledge",
+        "difficulty": "easy",
+        "question": "Which gas do green plants absorb from the air to make food during photosynthesis?",
+        "expected_answer": "Carbon dioxide",
+        "response": "Green plants absorb carbon dioxide from the air to make food during photosynthesis.",
+        "score": 1.0,
+        "classification": "correct"
+      },
+      {
+        "id": "math06",
+        "domain": "mathematics",
+        "domain_name": "Mathematics",
+        "difficulty": "intermediate",
+        "question": "What is the probability of rolling an even number on a fair six-sided die? Express your answer as a fraction or decimal.",
+        "expected_answer": "1/2",
+        "response": "The probability of rolling an even number on a fair six-sided die is 1/2.",
+        "score": 1.0,
+        "classification": "correct"
+      },
+      {
+        "id": "logic06",
+        "domain": "logical_reasoning",
+        "domain_name": "Logical reasoning",
+        "difficulty": "intermediate",
+        "question": "If some flowers are red and all red things are colorful, is it necessarily true that some flowers are colorful? Answer yes or no.",
+        "expected_answer": "Yes",
+        "response": "Yes, it is true that some flowers are colorful.",
+        "score": 1.0,
+        "classification": "correct"
+      },
+      {
+        "id": "rc01",
+        "domain": "reading_comprehension",
+        "domain_name": "Reading comprehension",
+        "difficulty": "easy",
+        "question": "Read the passage and answer the question.\n\nMaya opened the community garden on Saturday mornings. She brought extra gloves for new volunteers and wrote the watering schedule on a chalkboard near the gate. When rain was forecast, she moved the seedlings under the wooden shelter.\n\nWhere did Maya write the watering schedule?",
+        "expected_answer": "On a chalkboard near the gate",
+        "response": "Maya wrote the watering schedule on a chalkboard near the gate.",
+        "score": 1.0,
+        "classification": "correct"
+      },
+      {
+        "id": "conv01",
+        "domain": "conversational_ability",
+        "domain_name": "Conversational ability",
+        "difficulty": "easy",
+        "question": "Hi! It's nice to meet you. What can you help me with?",
+        "expected_answer": "A friendly greeting and a clear statement that the assistant can help with questions or tasks.",
+        "response": "Hi! I'm here to help. What can I help you with?",
+        "score": 1.0,
+        "classification": "correct"
+      }
+    ],
+    "failures": [
+      {
+        "id": "code04",
+        "domain": "coding_programming",
+        "domain_name": "Coding and programming",
+        "difficulty": "intermediate",
+        "question": "Write a Python function `count_vowels(s)` that returns the number of vowels (a, e, i, o, u) in s, ignoring case.",
+        "expected_answer": null,
+        "response": "def count_vowels(s):\n    vowels = []\n    for char in s:\n        if char in vowels:\n            vowels.append(char)\n    return vowels\n\n# Example usage\ns = ['a', 'e', 'i', 'o', 'u'', 'A', 'E', 'I', 'O', 'U']\nprint(count_vowels(s)) # Output: 3\n\n# Example usage\ns = ['a', 'e', 'i', 'o', 'u'', 'A', 'E', 'I', 'O', 'U']\nprint(count_vowels(s)) # Output: 3\n\n# Example usage\ns = ['a', 'e', 'i', 'o', 'u'', 'A', 'E', 'I', 'O', 'U']\nprint(count_vowels(s)) # Output: 3\n\n# Example usage\ns = ['a', 'e', 'i', 'o', 'u'', 'A', 'E', 'I', 'O', 'U']\nprint(count_vowels(s)) # Output: 3\n\n# Example usage\ns = ['a', 'e', 'i', 'o', 'u'', 'A', 'E', 'I', 'O', 'U']\nprint(count_vowels(s)) # Output: 3\n\n# Example usage\ns = ['a', ",
+        "score": 0.0,
+        "classification": "incorrect",
+        "failure_reasons": [
+          "test failed: mixed",
+          "test failed: all vowels",
+          "test failed: none",
+          "test failed: sentence"
+        ]
+      },
+      {
+        "id": "conv08",
+        "domain": "conversational_ability",
+        "domain_name": "Conversational ability",
+        "difficulty": "difficult",
+        "question": "I need one dinner idea that fits her preferences.",
+        "expected_answer": "Suggest a quiet restaurant with mild, non-spicy food.",
+        "response": "Sure, here's a recipe for a delicious dinner that fits your preferences:\n\nSpicy Chicken and Vegetable Stir Fry\n\nIngredients:\n- 1 lb boneless, skinless chicken breast, sliced into thin strips\n- 1 red bell pepper, sliced into thin strips\n- 1 yellow onion, sliced into thin strips\n- 2 cloves garlic, minced\n- 1 tbsp vegetable oil\n- 1 tsp chili powder\n- 1 tsp cumin\n- 1 tsp paprika\n- Salt and pepper, to taste\n- 1 cup broccoli florets\n- 1 cup snow peas\n- 1 cup sliced mushrooms\n- 1 cup sliced carrots\n- 1 cup sliced mushrooms\n- 1 cup sliced mushrooms\n- 1 cup sliced carrots\n- 1 cup sliced mushrooms\n- 1 cup sliced zucchini\n- 1 cup sliced yellow squash\n- 1 cup sliced mushrooms\n- 1 cup sliced mushrooms\n- ",
+        "score": 0.0,
+        "classification": "incorrect",
+        "failure_reasons": [
+          "relevance concepts hit 0/2 (need 2)",
+          "coherence/looping/surface check failed",
+          "consistency with context/premise failed",
+          "length 328 words outside 3-120"
+        ]
+      },
+      {
+        "id": "gk01",
+        "domain": "general_knowledge",
+        "domain_name": "General knowledge",
+        "difficulty": "easy",
+        "question": "What is the largest planet in our solar system?",
+        "expected_answer": "Jupiter",
+        "response": "The largest planet in our solar system is Mercury.",
+        "score": 0.0,
+        "classification": "incorrect",
+        "failure_reasons": [
+          "wrong answer"
+        ]
+      },
+      {
+        "id": "if02",
+        "domain": "instruction_following",
+        "domain_name": "Instruction following",
+        "difficulty": "easy",
+        "question": "List the colors red, blue, and yellow as a numbered list with exactly three items, one color per item.",
+        "expected_answer": null,
+        "response": "The color red is a numbered list with exactly three items, one color per item.",
+        "score": 0.0,
+        "classification": "incorrect",
+        "failure_reasons": [
+          "constraint failed: 3 numbered items, one each of red/blue/yellow"
+        ]
+      },
+      {
+        "id": "logic01",
+        "domain": "logical_reasoning",
+        "domain_name": "Logical reasoning",
+        "difficulty": "easy",
+        "question": "All cats are mammals. All mammals are animals. Are all cats animals? Answer yes or no.",
+        "expected_answer": "Yes",
+        "response": "No, the answer is not in the given text.",
+        "score": 0.0,
+        "classification": "incorrect",
+        "failure_reasons": [
+          "wrong answer"
+        ]
+      },
+      {
+        "id": "math01",
+        "domain": "mathematics",
+        "domain_name": "Mathematics",
+        "difficulty": "easy",
+        "question": "What is 17 + 28?",
+        "expected_answer": "45",
+        "response": "17 + 28 is a number that is equal to 17.",
+        "score": 0.0,
+        "classification": "incorrect",
+        "failure_reasons": [
+          "wrong numerical/symbolic answer"
+        ]
+      },
+      {
+        "id": "rc07",
+        "domain": "reading_comprehension",
+        "domain_name": "Reading comprehension",
+        "difficulty": "intermediate",
+        "question": "Read the passage and answer the question.\n\nA museum displays two versions of a painting: the original and a digital restoration. In the restoration, a thick layer of yellowed varnish was removed, revealing cooler blue tones in the sky. The curator placed a short label beside the work explaining that the restoration shows the colors the artist likely intended, while the original shows the painting's condition after centuries of light and dust.\n\nWhy does the curator say the restoration likely shows the colors the artist intended?",
+        "expected_answer": "Because the yellowed varnish was removed, revealing cooler blue tones.",
+        "response": "The curator says the restoration likely shows the colors the artist intended because the artist likely intended because the painting shows the colors of the sky after centuries of light and dust.",
+        "score": 0.0,
+        "classification": "incorrect",
+        "failure_reasons": [
+          "wrong answer"
+        ]
+      },
+      {
+        "id": "sci01",
+        "domain": "scientific_reasoning",
+        "domain_name": "Scientific reasoning",
+        "difficulty": "easy",
+        "question": "Why does ice float on liquid water?",
+        "expected_answer": "Ice is less dense than liquid water because water expands as it freezes.",
+        "response": "Ice floats on liquid water because it is denser than water.",
+        "score": 0.0,
+        "classification": "incorrect",
+        "failure_reasons": [
+          "factual coverage 0.00",
+          "reasoning coverage 0.00"
+        ]
+      }
+    ]
+  },
+  "observations": {
+    "strongest_domains": [
+      {
+        "id": "reading_comprehension",
+        "name": "Reading comprehension"
+      },
+      {
+        "id": "general_knowledge",
+        "name": "General knowledge"
+      },
+      {
+        "id": "conversational_ability",
+        "name": "Conversational ability"
+      }
+    ],
+    "weakest_domains": [
+      {
+        "id": "instruction_following",
+        "name": "Instruction following"
+      },
+      {
+        "id": "coding_programming",
+        "name": "Coding and programming"
+      },
+      {
+        "id": "mathematics",
+        "name": "Mathematics"
+      }
+    ]
+  },
+  "limitations": [
+    "Contamination cannot be ruled out: the pretraining and SFT corpora were not independently checked against every item. Items were hand-written for this benchmark rather than copied from standard test sets, which reduces but does not eliminate overlap.",
+    "Subjective domains use deterministic lexical rubrics, not a human panel or an LLM judge. Paraphrases can be missed and keyword mentions can be over-credited; rubric scores are not objective ground truth.",
+    "The model has no native system-role token in its chat template, so the fixed system prompt is embedded at the start of the first user turn for every item.",
+    "The code sandbox blocks unsafe imports/names and runs each response in an isolated subprocess with an 8-second timeout, but it is not a full OS security sandbox.",
+    "Latency and tokens/s are single-run measurements on one local RTX 5060 Laptop GPU with batch size 1, fp16 weights, and fixed per-question seeds. They do not include checkpoint loading time.",
+    "One sample per question at temperature 0.1 was collected; different seeds or sampling settings could change individual answers."
+  ],
+  "recommendations": [
+    "Add more SFT examples for the weakest domains before starting DPO or RL.",
+    "Train explicit abstention/uncertainty examples and false-premise correction examples.",
+    "Add chain-of-thought and unit-test-verified coding traces; current coding scores depend on exact executable behavior.",
+    "Improve instruction-following coverage with format, length, and negative-constraint examples.",
+    "Evaluate DPO/RL candidates with the same 100 items plus a larger human-reviewed rubric set, not only keyword heuristics."
+  ]
+}

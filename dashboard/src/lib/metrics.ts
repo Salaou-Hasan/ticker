@@ -27,6 +27,7 @@ export type MetricsResponse = {
   status: string;
   model?: string | null;
   model_version?: string | null;
+  run_id?: string | null;
   stage?: string | null;
   latest?: Metric | null;
   history: Metric[];
@@ -63,9 +64,158 @@ export type HistoryArchive = {
   runs: HistoryRun[];
 };
 
-// Same-origin proxy route; the upstream metrics URL stays server-side.
+// Same-origin proxy routes; the upstream metrics URL stays server-side.
 export const API_URL = "/api/metrics";
-export const HISTORY_URL = "/history.json";
+export const HISTORY_URL = "/api/history";
+export const HISTORY_FALLBACK_URL = "/history.json";
+export const BENCHMARK_URL = "/api/benchmarks";
+export const BENCHMARK_FALLBACK_URL = "/benchmarks.json";
+
+export type BenchmarkDomain = {
+  id: string;
+  name: string;
+  count: number;
+  evaluated: number;
+  correct: number;
+  partial: number;
+  incorrect: number;
+  infrastructure_failures: number;
+  accuracy: number | null;
+  mean_score: number | null;
+  avg_latency_s: number | null;
+  avg_generated_tokens: number | null;
+  avg_tokens_per_sec: number | null;
+  scoring_methods: string[];
+  scoring_types?: string[];
+};
+
+export type BenchmarkDifficulty = {
+  difficulty: string;
+  count: number;
+  evaluated: number;
+  correct: number;
+  partial: number;
+  incorrect: number;
+  accuracy: number | null;
+  mean_score: number | null;
+  avg_latency_s: number | null;
+  avg_tokens_per_sec: number | null;
+};
+
+export type BenchmarkQuestion = {
+  id: string;
+  domain: string;
+  domain_name: string;
+  difficulty: string;
+  scoring_method: string;
+  score: number;
+  classification: string;
+  latency_s: number;
+  generated_tokens: number;
+  tokens_per_sec: number;
+  question_excerpt: string;
+  response_excerpt: string;
+  failure_reasons: string[];
+  hallucination_flag: boolean;
+};
+
+export type BenchmarkExample = {
+  id: string;
+  domain: string;
+  domain_name: string;
+  difficulty: string;
+  question: string;
+  expected_answer: string;
+  response: string;
+  score: number;
+  classification: string;
+  failure_reasons?: string[];
+};
+
+export type BenchmarkSummary = {
+  version?: number;
+  available?: boolean;
+  generated_at?: string | null;
+  metadata: {
+    eval_date?: string;
+    checkpoint?: string;
+    checkpoint_sha256?: string;
+    checkpoint_metadata?: {
+      model_name?: string;
+      model_version?: string;
+      stage?: string;
+      step?: number;
+      best_val?: number;
+      [key: string]: unknown;
+    };
+    checkpoint_config?: Record<string, unknown>;
+    n_params?: number;
+    tokenizer?: Record<string, unknown>;
+    device?: string;
+    gpu?: string | null;
+    torch_version?: string;
+    system_prompt?: string;
+    inference?: {
+      config?: Record<string, number | string>;
+      [key: string]: unknown;
+    };
+    scoring_methods?: Record<string, string>;
+    scoring_rubrics?: Record<string, string>;
+    [key: string]: unknown;
+  };
+  overall: {
+    total_questions: number;
+    evaluated: number;
+    infrastructure_failures: number;
+    all_questions_evaluated: boolean;
+    correct: number;
+    partial: number;
+    incorrect: number;
+    overall_accuracy: number | null;
+    mean_score: number | null;
+    overall_score_pct: number | null;
+    exact_match?: { count: number; correct: number; accuracy: number | null; mean_score?: number | null };
+    deterministic?: { count: number; correct: number; accuracy: number | null; mean_score?: number | null };
+    rubric?: { count: number; correct: number; accuracy: number | null; mean_score?: number | null };
+    exact_match_accuracy: number | null;
+    deterministic_accuracy: number | null;
+    rubric_average_score: number | null;
+    avg_latency_s: number | null;
+    p50_latency_s: number | null;
+    p95_latency_s: number | null;
+    avg_tokens_per_sec: number | null;
+    tokens_per_sec: number | null;
+    avg_generated_tokens: number | null;
+    total_generated_tokens: number;
+    total_generation_seconds: number;
+    total_evaluation_seconds: number;
+  };
+  domains: BenchmarkDomain[];
+  difficulty: BenchmarkDifficulty[];
+  questions: BenchmarkQuestion[];
+  failure_analysis: {
+    top_reasons: { reason: string; count: number }[];
+    failed_ids: string[];
+    infrastructure_error_ids: string[];
+  };
+  hallucination_observations: {
+    tested_items: number;
+    appropriate_uncertainty: number;
+    partial_recognition: number;
+    unjustified_confident: number;
+    hallucination_flags: { id: string; question: string; response_excerpt: string; score: number }[];
+    overconfident_wrong_answers: number;
+    overconfident_examples: { id: string; domain: string; marker: string; response_excerpt: string }[];
+    note: string;
+  };
+  examples: { successes: BenchmarkExample[]; failures: BenchmarkExample[] };
+  observations: {
+    strongest_domains: { id: string; name: string }[];
+    weakest_domains: { id: string; name: string }[];
+  };
+  limitations: string[];
+  recommendations: string[];
+};
 
 export async function fetchMetrics(
   url: string,
@@ -76,14 +226,61 @@ export async function fetchMetrics(
   return res.json();
 }
 
-export async function fetchHistory(
-  signal?: AbortSignal
-): Promise<HistoryArchive> {
-  const res = await fetch(HISTORY_URL, { cache: "no-store", signal });
+async function fetchArchive(url: string, signal?: AbortSignal): Promise<HistoryArchive> {
+  const res = await fetch(url, { cache: "no-store", signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as HistoryArchive;
   return {
     ...data,
     runs: Array.isArray(data?.runs) ? data.runs : [],
   };
+}
+
+function summarizeArchive(data: HistoryArchive): HistoryArchive {
+  return {
+    ...data,
+    runs: data.runs.map((r) => {
+      const hist = Array.isArray(r.history) ? r.history : [];
+      return {
+        ...r,
+        history: [],
+        history_steps: r.history_steps ?? hist.length,
+      };
+    }),
+  };
+}
+
+export async function fetchBenchmarks(signal?: AbortSignal): Promise<BenchmarkSummary> {
+  try {
+    const res = await fetch(BENCHMARK_URL, { cache: "no-store", signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as BenchmarkSummary;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    const res = await fetch(BENCHMARK_FALLBACK_URL, { cache: "no-store", signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as BenchmarkSummary;
+  }
+}
+
+export async function fetchHistory(
+  runId?: string,
+  signal?: AbortSignal
+): Promise<HistoryArchive> {
+  const params = new URLSearchParams();
+  if (runId) {
+    params.set("run", runId);
+  } else {
+    params.set("summary", "1");
+  }
+  try {
+    return await fetchArchive(`${HISTORY_URL}?${params.toString()}`, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    const fallback = await fetchArchive(HISTORY_FALLBACK_URL, signal);
+    if (runId) {
+      return { ...fallback, runs: fallback.runs.filter((r) => r.id === runId) };
+    }
+    return summarizeArchive(fallback);
+  }
 }

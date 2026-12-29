@@ -1,3 +1,4 @@
+import gzip
 import http.server
 import json
 import os
@@ -9,35 +10,51 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-METRICS_FILE = os.environ.get("METRICS_FILE", "metrics.json")
 
-
-def _resolve_ckpt(path):
-    candidates = [path, os.path.join("models", path), "eval_artifacts/kaggle_output/best.pt", "models/best_pretrain.pt"]
+def _resolve_checkpoint(path):
+    candidates = [
+        path,
+        os.path.join("models", path),
+        "eval_artifacts/kaggle_output/best.pt",
+        "models/best_pretrain.pt",
+    ]
     for c in candidates:
         if c and os.path.exists(c) and os.path.getsize(c) > 0:
             return c
     return path
 
 
-CKPT = _resolve_ckpt(os.environ.get("CKPT", "best.pt"))
+METRICS_FILE = os.environ.get("METRICS_FILE", "metrics.json")
+HISTORY_FILE = os.environ.get(
+    "HISTORY_FILE",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard", "public", "history.json"),
+)
+BENCHMARK_DIR = os.environ.get(
+    "BENCHMARK_DIR",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "benchmarks"),
+)
+BENCHMARK_FILE = os.environ.get(
+    "BENCHMARK_FILE",
+    os.path.join(BENCHMARK_DIR, "evaluation_summary.json"),
+)
+BENCHMARK_RESULTS_FILE = os.path.join(BENCHMARK_DIR, "results.jsonl")
+BENCHMARK_QUESTIONS_FILE = os.path.join(BENCHMARK_DIR, "benchmark.jsonl")
+
+CKPT = _resolve_checkpoint(os.environ.get("CKPT", "best.pt"))
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 
 _model = None
-_tok = None
-_device = None
-_conv = False
-_end_turn_id = None
-_end_conv_id = None
-_assistant_marker = None
-_end_turn_str = None
-_padded_vocab_max = None
+_session = None
 _model_lock = threading.Lock()
+
+_file_cache_lock = threading.Lock()
+# path -> {"stamp": (mtime_ns, size, ino), "payload": dict}
+_file_cache = {}
 
 
 def load_model():
-    global _model, _tok, _device, _conv, _end_turn_id, _end_conv_id, _assistant_marker, _end_turn_str, _padded_vocab_max
+    global _model, _session
     if _model is not None:
         return
     with _model_lock:
@@ -47,75 +64,61 @@ def load_model():
             return
         # Imported lazily so a metrics-only host can serve /metrics without
         # installing torch or loading the model weights.
-        import torch
-        from model import GPT
+        from chat_inference import ChatSession
 
-        ckpt = torch.load(CKPT, map_location="cpu", weights_only=False)
-        cfg = ckpt["config"]
-        state = {k.removeprefix("_orig_mod."): v for k, v in ckpt["model_state"].items()}
-        m = GPT(**cfg)
-        m.load_state_dict(state)
-        _device = "cuda" if torch.cuda.is_available() else "cpu"
-        m = m.to(torch.float16 if _device == "cuda" else torch.float32).to(_device).eval()
-        vocab = cfg.get("vocab_size", 50257)
-        if vocab >= 50261:
-            from tokenizer import ConversationalTokenizer
-            from conversations import ASSISTANT_TOKEN, END_TURN, END_CONVERSATION
-            _tok = ConversationalTokenizer()
-            _conv = True
-            _assistant_marker = ASSISTANT_TOKEN + "\n"
-            _end_turn_str = END_TURN
-            _end_turn_id = _tok.special_tokens[END_TURN]
-            _end_conv_id = _tok.special_tokens[END_CONVERSATION]
-            _padded_vocab_max = len(_tok.special_tokens) + 50257
-        else:
-            import tiktoken
-            _tok = tiktoken.get_encoding("gpt2")
-            _conv = False
-        _model = m
+        session = ChatSession.from_checkpoint(CKPT)
+        _session = session
+        _model = session.model
+
+
+def _read_json_file(path):
+    """Read JSON with a stat cache and retries for Windows atomic replaces.
+
+    If the file is momentarily unreadable (mid-replace or locked), serve the
+    last valid payload instead of failing the request.
+    """
+    try:
+        st = os.stat(path)
+        stamp = (st.st_mtime_ns, st.st_size, getattr(st, "st_ino", 0))
+    except OSError:
+        return None
+    with _file_cache_lock:
+        cached = _file_cache.get(path)
+        if cached and cached.get("stamp") == stamp:
+            return cached.get("payload")
+    last_err = None
+    for _ in range(25):
+        try:
+            with open(path, encoding="utf-8") as f:
+                payload = json.load(f)
+            with _file_cache_lock:
+                _file_cache[path] = {"stamp": stamp, "payload": payload}
+            return payload
+        except (PermissionError, json.JSONDecodeError, OSError) as e:
+            last_err = e
+            time.sleep(0.02)
+    with _file_cache_lock:
+        cached = _file_cache.get(path)
+        if cached:
+            return cached.get("payload")
+    raise last_err if last_err else OSError(f"could not read {path}")
 
 
 def _read_metrics_file(path):
-    last_err = None
-    for _ in range(5):
-        try:
-            with open(path, encoding="utf-8") as f:
-                return json.load(f)
-        except (PermissionError, json.JSONDecodeError) as e:
-            last_err = e
-            time.sleep(0.01)
-    raise last_err
+    payload = _read_json_file(path)
+    if payload is None:
+        raise FileNotFoundError(path)
+    return payload
 
 
-def _build_prompt_text(messages, prompt):
-    if _conv:
-        from evaluation import build_prompt
-        if messages is not None:
-            if not isinstance(messages, list):
-                raise ValueError("messages must be a list")
-            conv = []
-            for item in messages:
-                if not isinstance(item, dict) or item.get("role") not in ("user", "assistant"):
-                    raise ValueError("each message must have role 'user' or 'assistant'")
-                conv.append({"role": item["role"], "content": str(item.get("content", ""))})
-            if not conv or conv[-1]["role"] != "user":
-                raise ValueError("messages must end with a user turn")
-        else:
-            conv = [{"role": "user", "content": prompt}]
-        stop = {i for i in (_end_turn_id, _end_conv_id) if i is not None}
-        return build_prompt(conv), stop
-    if messages is not None:
-        if not isinstance(messages, list):
-            raise ValueError("messages must be a list")
-        lines = []
-        for item in messages:
-            if not isinstance(item, dict) or item.get("role") not in ("user", "assistant"):
-                raise ValueError("each message must have role 'user' or 'assistant'")
-            role_label = "User" if item["role"] == "user" else "Assistant"
-            lines.append(f"{role_label}: {str(item.get('content', '')).strip()}")
-        lines.append("Assistant:")
-        return "\n".join(lines), set()
-    return f"User: {prompt}\nAssistant:", set()
+def _read_jsonl_file(path):
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+    return rows
 
 
 def _is_local_request(handler):
@@ -141,16 +144,27 @@ def _is_local_request(handler):
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 60
+
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
     def _send_json(self, status, payload, extra_headers=None):
-        body = json.dumps(payload).encode()
+        body = json.dumps(payload, separators=(",", ":")).encode()
+        encoding = None
+        if len(body) > 1024 and "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
+            body = gzip.compress(body, compresslevel=5)
+            encoding = "gzip"
         try:
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
+                self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Content-Length", str(len(body)))
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
@@ -158,15 +172,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
-            pass
+            self.close_connection = True
 
-    def do_OPTIONS(self):
-        self.send_response(204)
+    def _send_empty(self, status):
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
         self._cors()
         self.end_headers()
 
+    def do_OPTIONS(self):
+        self._send_empty(204)
+
     def do_GET(self):
-        if self.path.split("?")[0] == "/metrics":
+        path = urlparse(self.path).path
+        if path in ("/metrics", "/metrics/"):
             if not os.path.exists(METRICS_FILE):
                 payload = {
                     "status": "no_data",
@@ -198,106 +217,139 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     payload["history_steps"] = len(hist)
                     payload["partial"] = True
             self._send_json(200, payload, extra_headers={"Cache-Control": "no-store"})
+        elif path in ("/history", "/history/", "/history.json"):
+            try:
+                payload = _read_json_file(HISTORY_FILE)
+            except Exception:
+                payload = None
+            if not isinstance(payload, dict) or not isinstance(payload.get("runs"), list):
+                payload = {"version": 1, "updated_at": None, "runs": []}
+            qs = parse_qs(urlparse(self.path).query)
+            run_id = (qs.get("run") or [None])[0]
+            summary = (qs.get("summary") or [""])[0].lower() in ("1", "true", "yes")
+            if run_id is not None:
+                payload = dict(payload)
+                payload["runs"] = [
+                    r for r in payload.get("runs", [])
+                    if isinstance(r, dict) and r.get("id") == run_id
+                ]
+            elif summary:
+                runs = []
+                for r in payload.get("runs", []):
+                    if not isinstance(r, dict):
+                        continue
+                    item = dict(r)
+                    hist = item.get("history")
+                    item["history_steps"] = len(hist) if isinstance(hist, list) else 0
+                    item["history"] = []
+                    runs.append(item)
+                payload = dict(payload)
+                payload["runs"] = runs
+            self._send_json(200, payload, extra_headers={"Cache-Control": "no-store"})
+        elif path in ("/benchmarks", "/benchmarks/", "/benchmarks.json"):
+            try:
+                payload = _read_json_file(BENCHMARK_FILE)
+            except Exception:
+                payload = None
+            if not isinstance(payload, dict):
+                payload = {"available": False, "generated_at": None}
+            qs = parse_qs(urlparse(self.path).query)
+            want_results = (qs.get("results") or [""])[0].lower() in ("1", "true", "yes")
+            want_questions = (qs.get("questions") or [""])[0].lower() in ("1", "true", "yes")
+            try:
+                if want_results:
+                    payload = {
+                        "available": True,
+                        "generated_at": payload.get("generated_at"),
+                        "results": _read_jsonl_file(BENCHMARK_RESULTS_FILE),
+                    }
+                elif want_questions:
+                    payload = {
+                        "available": True,
+                        "generated_at": payload.get("generated_at"),
+                        "questions": _read_jsonl_file(BENCHMARK_QUESTIONS_FILE),
+                    }
+            except Exception:
+                self._send_json(503, {"error": "benchmark data temporarily unavailable"})
+                return
+            self._send_json(200, payload, extra_headers={"Cache-Control": "no-store"})
+        elif path in ("/health", "/healthz"):
+            self._send_json(200, {"ok": True, "metrics": os.path.exists(METRICS_FILE)})
         else:
-            self.send_response(404)
-            self.end_headers()
+            self._send_empty(404)
 
     def do_POST(self):
-        if self.path.split("?")[0] == "/generate":
-            # Metrics are shared through a public tunnel; keep generation local only.
-            if not _is_local_request(self):
-                self._send_json(403, {"error": "generate is local only"})
-                return
-            load_model()
-            if _model is None:
-                self._send_json(404, {"error": "no checkpoint loaded"})
-                return
-            try:
-                length = int(self.headers.get("Content-Length", 0))
-                if length < 0 or length > 1_000_000:
-                    raise ValueError("invalid Content-Length")
-                raw = self.rfile.read(length) if length else b"{}"
-                req = json.loads(raw or b"{}")
-                if not isinstance(req, dict):
-                    raise ValueError("body must be a JSON object")
-                messages = req.get("messages")
-                prompt = str(req.get("prompt", ""))
-                max_new = max(1, min(512, int(req.get("max_new_tokens", 128))))
-                temp = max(1e-5, float(req.get("temperature", 0.8)))
-                top_k = max(0, int(req.get("top_k", 50)))
-                top_p = min(1.0, max(0.0, float(req.get("top_p", 0.95))))
-                min_p = min(1.0, max(0.0, float(req.get("min_p", 0.05))))
-                rep_pen = max(1.0, float(req.get("repetition_penalty", 1.1)))
-                stream = bool(req.get("stream", False))
-                prompt_text, stop_ids = _build_prompt_text(messages, prompt)
-            except (ValueError, TypeError, json.JSONDecodeError) as e:
-                self._send_json(400, {"error": f"invalid request: {e}"})
-                return
+        if self.path.split("?")[0] != "/generate":
+            self._send_empty(404)
+            return
+        # Metrics are shared through a public tunnel; keep generation local only.
+        if not _is_local_request(self):
+            self._send_json(403, {"error": "generate is local only"})
+            return
+        load_model()
+        if _model is None or _session is None:
+            self._send_json(404, {"error": "no checkpoint loaded"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if length < 0 or length > 1_000_000:
+                raise ValueError("invalid Content-Length")
+            raw = self.rfile.read(length) if length else b"{}"
+            req = json.loads(raw or b"{}")
+            if not isinstance(req, dict):
+                raise ValueError("body must be a JSON object")
+            messages = req.get("messages")
+            prompt = str(req.get("prompt", ""))
+            max_new = max(1, min(512, int(req.get("max_new_tokens", 128))))
+            temp = max(1e-5, float(req.get("temperature", 0.8)))
+            top_k = max(0, int(req.get("top_k", 50)))
+            top_p = min(1.0, max(0.0, float(req.get("top_p", 0.95))))
+            min_p = min(1.0, max(0.0, float(req.get("min_p", 0.05))))
+            rep_pen = max(1.0, float(req.get("repetition_penalty", 1.1)))
+            stream = bool(req.get("stream", False))
+            prompt_text = _session.encode_prompt(messages, prompt)
+        except (ValueError, TypeError, json.JSONDecodeError) as e:
+            self._send_json(400, {"error": f"invalid request: {e}"})
+            return
 
-            try:
-                import torch
-                from tokenizer import StreamingDecoder
+        sampling = dict(
+            max_new_tokens=max_new,
+            temperature=temp,
+            top_k=top_k,
+            top_p=top_p,
+            min_p=min_p,
+            repetition_penalty=rep_pen,
+        )
+        try:
+            if stream:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self._cors()
+                self.end_headers()
+                self.close_connection = True
 
-                toks = _tok.encode(prompt_text)
-                idx = torch.tensor([toks], dtype=torch.long, device=_device)
-                if stream:
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/event-stream")
-                    self.send_header("Cache-Control", "no-store")
-                    self._cors()
-                    self.end_headers()
-                    decoder = StreamingDecoder(_tok)
-
-                    def send_piece(piece):
-                        if not piece:
-                            return
-                        self.wfile.write(f"data: {json.dumps({'token': piece})}\n\n".encode())
-                        self.wfile.flush()
-
-                    for tok_t in _model.generate_stream(
-                        idx,
-                        max_new_tokens=max_new,
-                        temperature=temp,
-                        top_k=top_k,
-                        top_p=top_p,
-                        min_p=min_p,
-                        repetition_penalty=rep_pen,
-                        stop_token_ids=stop_ids,
-                        vocab_mask_max=_padded_vocab_max,
-                    ):
-                        send_piece(decoder.decode_token(tok_t.item()))
-                    send_piece(decoder.flush())
-                    self.wfile.write(b"data: [DONE]\n\n")
+                def send_piece(piece):
+                    if not piece:
+                        return
+                    self.wfile.write(f"data: {json.dumps({'token': piece})}\n\n".encode())
                     self.wfile.flush()
-                    return
 
-                out = _model.generate(
-                    idx,
-                    max_new_tokens=max_new,
-                    temperature=temp,
-                    top_k=top_k,
-                    top_p=top_p,
-                    min_p=min_p,
-                    repetition_penalty=rep_pen,
-                    stop_token_ids=stop_ids,
-                    vocab_mask_max=_padded_vocab_max,
-                )
-                gen_ids = out[0, idx.size(1):].tolist()
-                response = _tok.decode(gen_ids)
-                if _conv:
-                    for stop_s in (_end_turn_str, "<|end_conversation|>"):
-                        if stop_s and stop_s in response:
-                            response = response.split(stop_s, 1)[0]
-                response = response.strip() if _conv else response
-            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                for piece in _session.stream_text(prompt_text, **sampling):
+                    send_piece(piece)
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
                 return
-            except Exception as e:
-                self._send_json(500, {"error": f"generation failed: {e}"})
-                return
-            self._send_json(200, {"response": response})
-        else:
-            self.send_response(404)
-            self.end_headers()
+
+            response = _session.generate_reply(prompt_text, **sampling)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            self.close_connection = True
+            return
+        except Exception as e:
+            self._send_json(500, {"error": f"generation failed: {e}"})
+            return
+        self._send_json(200, {"response": response})
 
     def log_message(self, *args):
         pass
@@ -306,6 +358,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class ApiServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 128
 
 
 if __name__ == "__main__":

@@ -108,7 +108,7 @@ export const CHART_DEFS: ChartDef[] = [
     series: [
       {
         label: "avg_repetition",
-        color: "#f59e0b",
+        color: "#d4d4d8",
         get: (m) => m.avg_repetition,
         fmt: (v) => v.toFixed(3),
         points: true,
@@ -117,7 +117,7 @@ export const CHART_DEFS: ChartDef[] = [
   },
 ];
 
-const GPU_COLORS = ["#22c55e", "#3b9eff", "#a78bfa", "#f59e0b"];
+const GPU_COLORS = ["#22c55e", "#f4f4f5", "#86efac", "#a1a1aa"];
 
 export function hasAnyValue(
   hist: Metric[],

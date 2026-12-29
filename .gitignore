@@ -20,3 +20,9 @@ _klog.err.txt
 _latest_log.txt
 _v17_clean.txt
 _v17_log.txt
+eval_artifacts/
+dashboard/production
+dashboard/.env*.local
+chatbot-from-scratch-kaggle.log
+desktop-check.png
+mobile-*.png

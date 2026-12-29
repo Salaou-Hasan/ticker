@@ -1,22 +1,29 @@
 """Bridge live Kaggle training logs to a local metrics.json.
 
-The Kaggle notebook cannot write to this machine. It prints `LIVE_META`,
-`LIVE_METRIC` and `LIVE_DONE` lines. This script reads the live Kaggle log
-stream (`kaggle kernels logs -f`) and rebuilds the same metrics.json that the
-dashboard polls on http://localhost:8000/metrics.
+The Kaggle notebook cannot write to this machine. It prints `LIVE_STATUS`,
+`LIVE_RUN`, `LIVE_META`, `LIVE_METRIC` and `LIVE_DONE` lines. This script reads
+the live Kaggle log stream (`kaggle kernels logs -f`) and rebuilds the same
+metrics.json that the dashboard polls on http://localhost:8000/metrics.
+
+Restarts resume from the existing metrics.json: steps already stored are not
+replayed, so the dashboard jumps straight to the latest log step instead of
+counting up from step 1. Completed stages are archived to history.json once.
 
 Run:  python live_sync.py
 Env:  KAGGLE_KERNEL (default witherunin/chatbot-from-scratch-kaggle)
       LIVE_METRICS_FILE (default metrics.json)
+      LIVE_HISTORY_FILE (default dashboard/public/history.json)
 """
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
-from history_store import archive_run
+from history_store import archive_run, load_archive
+from telemetry import build_run_payload, write_json_atomic
 
 KERNEL = os.environ.get("KAGGLE_KERNEL", "witherunin/chatbot-from-scratch-kaggle")
 OUT = os.environ.get("LIVE_METRICS_FILE", "metrics.json")
@@ -24,29 +31,182 @@ HISTORY_OUT = os.environ.get("LIVE_HISTORY_FILE") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "dashboard", "public", "history.json"
 )
 
+STAGE_ORDER = {"pretrain_512": 0, "pretrain_1024": 1, "pretrain_cont": 2, "sft": 3}
+FINAL_STAGE_RANK = max(STAGE_ORDER.values())
+
+META_FIELDS = (
+    "model",
+    "model_version",
+    "run_id",
+    "stage",
+    "n_params",
+    "total_steps",
+    "n_tokens",
+    "train_tokens",
+    "val_tokens",
+    "tokens_total",
+    "grad_clip",
+    "git_sha",
+    "dataset_fingerprint",
+    "tokenizer_fingerprint",
+    "gpu",
+    "gpu_count",
+    "ce_backend",
+)
+
+# Flush coalescing: while catching up on an old log, wait for a short quiet
+# period or at most MAX_WRITE_DELAY seconds before writing the whole batch.
+QUIET_FLUSH_S = 0.25
+MAX_WRITE_DELAY_S = 1.0
+
+state = {
+    "meta": {},
+    "history": [],
+    "latest": None,
+    "best_val": None,
+    "samples": None,
+    "status": None,
+    "run_id": None,
+    "last_completed": None,
+}
+
+state_lock = threading.Lock()
+write_lock = threading.Lock()
+_sync = {
+    "dirty": False,
+    "first_dirty": 0.0,
+    "last_change": 0.0,
+    "stop": False,
+}
+
 
 def write_payload(payload):
-    tmp = OUT + ".tmp"
-    data = json.dumps(payload, separators=(",", ":"))
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(data)
-    # Windows denies os.replace while the API is reading the file.
-    for _ in range(100):
-        try:
-            os.replace(tmp, OUT)
-            return
-        except PermissionError:
-            time.sleep(0.01)
-    with open(OUT, "w", encoding="utf-8") as f:
-        f.write(data)
+    write_json_atomic(OUT, payload)
+
+
+def _reset_live_state(meta=None, status=None):
+    state["meta"] = dict(meta or {})
+    state["history"] = []
+    state["latest"] = None
+    state["best_val"] = None
+    state["samples"] = None
+    state["status"] = status
+
+
+def load_existing_state():
+    """Resume live state from metrics.json so a restart does not replay steps."""
     try:
-        os.remove(tmp)
-    except OSError:
-        pass
+        with open(OUT, encoding="utf-8") as f:
+            payload = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return
+    if not isinstance(payload, dict):
+        return
+    raw_history = payload.get("history")
+    history = []
+    if isinstance(raw_history, list):
+        for item in raw_history:
+            if not isinstance(item, dict):
+                continue
+            try:
+                int(item.get("step"))
+            except (TypeError, ValueError):
+                continue
+            history.append(item)
+        history.sort(key=lambda h: int(h.get("step", 0)))
+    meta = {k: payload.get(k) for k in META_FIELDS if payload.get(k) is not None}
+    if not meta.get("stage") and not history and not isinstance(payload.get("latest"), dict):
+        return
+    with state_lock:
+        state["meta"] = meta
+        state["history"] = history
+        state["latest"] = history[-1] if history else payload.get("latest")
+        state["best_val"] = payload.get("best_val")
+        state["samples"] = payload.get("samples")
+        state["status"] = payload.get("status")
+        state["run_id"] = payload.get("run_id")
+        state["last_completed"] = None
 
 
-state = {"meta": {}, "history": [], "best_val": None, "samples": None, "last_completed": None}
-STAGE_ORDER = {"pretrain_512": 0, "pretrain_1024": 1, "pretrain_cont": 2, "sft": 3}
+def build_state_payload(status=None):
+    meta = state["meta"] or {}
+    history = list(state["history"])
+    latest = state.get("latest")
+    if history:
+        latest = history[-1]
+        step = latest.get("step")
+    else:
+        latest = None
+        step = meta.get("step")
+    if status is None:
+        status = state.get("status") or ("training" if history else "preparing")
+    return build_run_payload(
+        meta, history, state["best_val"], state["samples"],
+        latest=latest, status=status, step=step,
+    )
+
+
+def mark_dirty(immediate=False):
+    now = time.monotonic()
+    with state_lock:
+        if not _sync["dirty"]:
+            _sync["first_dirty"] = now
+        _sync["dirty"] = True
+        _sync["last_change"] = now
+        if immediate:
+            _sync["first_dirty"] = now - 10.0
+            _sync["last_change"] = now - 10.0
+
+
+def _write_snapshot(status=None):
+    with write_lock:
+        with state_lock:
+            payload = build_state_payload(status=status)
+        write_payload(payload)
+        with state_lock:
+            _sync["dirty"] = False
+
+
+def _writer_loop():
+    while True:
+        time.sleep(0.1)
+        now = time.monotonic()
+        with state_lock:
+            if _sync["stop"]:
+                return
+            if not _sync["dirty"]:
+                continue
+            quiet_enough = (now - _sync["last_change"]) >= QUIET_FLUSH_S
+            max_wait = (now - _sync["first_dirty"]) >= MAX_WRITE_DELAY_S
+            if not (quiet_enough or max_wait):
+                continue
+        try:
+            _write_snapshot()
+        except Exception as e:
+            print("live_sync: metrics write failed:", e, flush=True)
+            time.sleep(0.5)
+
+
+def _start_writer():
+    with state_lock:
+        _sync.update(dirty=False, first_dirty=0.0, last_change=0.0, stop=False)
+    t = threading.Thread(target=_writer_loop, daemon=True)
+    t.start()
+    return t
+
+
+def _stop_writer(thread):
+    with state_lock:
+        _sync["stop"] = True
+    if thread is not None:
+        thread.join(timeout=2.0)
+    with state_lock:
+        dirty = _sync["dirty"]
+    if dirty:
+        try:
+            _write_snapshot()
+        except Exception as e:
+            print("live_sync: metrics write failed:", e, flush=True)
 
 
 def kaggle_cmd():
@@ -56,10 +216,26 @@ def kaggle_cmd():
     return [sys.executable, "-m", "kaggle"]
 
 
-def archive_current(meta, history, best_val, samples):
+def _snapshot_state():
+    with state_lock:
+        return {
+            "meta": dict(state["meta"]),
+            "history": list(state["history"]),
+            "latest": state.get("latest"),
+            "best_val": state.get("best_val"),
+            "samples": state.get("samples"),
+        }
+
+
+def archive_current():
+    with state_lock:
+        meta = dict(state["meta"])
+        history = list(state["history"])
+        best_val = state["best_val"]
+        samples = state["samples"]
     try:
         if history:
-            archive_run(HISTORY_OUT, meta, list(history), best_val, samples)
+            archive_run(HISTORY_OUT, meta, history, best_val, samples)
     except Exception as e:
         print("live_sync: history archive failed:", e, flush=True)
 
@@ -81,14 +257,229 @@ def kernel_status():
     return None
 
 
+def _stage_rank(stage):
+    return STAGE_ORDER.get(stage, 999)
+
+
+def _is_terminal_stage(stage):
+    return _stage_rank(stage) >= FINAL_STAGE_RANK
+
+
+def _handle_live_run(line):
+    try:
+        obj = json.loads(line[len("LIVE_RUN "):])
+    except Exception:
+        return
+    if not isinstance(obj, dict):
+        return
+    rid = obj.get("run_id") or obj.get("id")
+    if not rid:
+        return
+    new_session = False
+    with state_lock:
+        cur_rid = state.get("run_id") or state["meta"].get("run_id")
+        if cur_rid and rid != cur_rid:
+            # A new notebook execution started. Keep the archive, start live
+            # metrics fresh instead of mixing them with a finished session.
+            new_session = True
+            was_done = state.get("status") == "done" and bool(state["history"])
+        else:
+            was_done = False
+    if new_session and was_done:
+        archive_current()
+    with state_lock:
+        if new_session:
+            _reset_live_state({}, status="preparing")
+        state["run_id"] = rid
+        meta = dict(state["meta"])
+        for k in ("model", "model_version", "git_sha", "dataset_fingerprint"):
+            if obj.get(k) is not None:
+                meta[k] = obj[k]
+        line_stage = obj.get("stage")
+        cur_stage = meta.get("stage")
+        if line_stage and (
+            new_session
+            or not cur_stage
+            or _stage_rank(line_stage) >= _stage_rank(cur_stage)
+        ):
+            meta["stage"] = line_stage
+        meta["run_id"] = rid
+        meta.setdefault("model", obj.get("model") or "Ticker")
+        state["meta"] = meta
+    mark_dirty(immediate=True)
+
+
+def _handle_live_status(s):
+    if not isinstance(s, dict):
+        return
+    with state_lock:
+        cur_stage = state["meta"].get("stage")
+        s_stage = s.get("stage")
+        if cur_stage and s_stage and _stage_rank(s_stage) < _stage_rank(cur_stage):
+            return  # replayed earlier stage
+        if s.get("run_id") and not state.get("run_id"):
+            state["run_id"] = s["run_id"]
+        meta = dict(state["meta"])
+        if s.get("model"):
+            meta["model"] = s["model"]
+        if s.get("model_version"):
+            meta["model_version"] = s["model_version"]
+        if state.get("run_id"):
+            meta["run_id"] = state["run_id"]
+        if state["history"]:
+            # Never wipe live history for a replayed "preparing" line.
+            state["meta"] = meta
+            return
+        if s_stage and (not cur_stage or _stage_rank(s_stage) >= _stage_rank(cur_stage)):
+            meta["stage"] = s_stage
+        meta.setdefault("model", "Ticker")
+        state["meta"] = meta
+        state["status"] = s.get("status", "preparing")
+    mark_dirty(immediate=True)
+
+
+def _handle_live_meta(new_meta):
+    if not isinstance(new_meta, dict):
+        return False
+    rid = new_meta.get("run_id")
+    new_meta = dict(new_meta)
+    with state_lock:
+        cur_rid = state.get("run_id") or state["meta"].get("run_id")
+        new_session = bool(rid and cur_rid and rid != cur_rid)
+    if new_session:
+        snapshot = _snapshot_state()
+        with state_lock:
+            was_done = state.get("status") == "done"
+        if snapshot["history"] and was_done:
+            archive_current()
+        with state_lock:
+            _reset_live_state({}, status="preparing")
+    if rid:
+        with state_lock:
+            state["run_id"] = rid
+        new_meta["run_id"] = rid
+    with state_lock:
+        cur_stage = state["meta"].get("stage")
+        new_stage = new_meta.get("stage")
+        if cur_stage and new_stage:
+            new_rank = _stage_rank(new_stage)
+            cur_rank = _stage_rank(cur_stage)
+            if new_rank < cur_rank:
+                # Replayed earlier stage from the log; ignore it.
+                return False
+            if new_rank > cur_rank:
+                # Forward stage transition: archive the finished stage, then
+                # start a fresh live chart for the next stage.
+                state["last_completed"] = _snapshot_state_locked()
+                had_history = bool(state["history"])
+                reset_to = dict(new_meta)
+            else:
+                had_history = False
+                reset_to = None
+                if new_stage == cur_stage:
+                    merged = dict(state["meta"])
+                    merged.update({k: v for k, v in new_meta.items() if v is not None})
+                    if rid:
+                        merged["run_id"] = rid
+                    state["meta"] = merged
+                    return True
+        elif not cur_stage:
+            state["meta"] = dict(new_meta)
+            return True
+        else:
+            merged = dict(state["meta"])
+            merged.update({k: v for k, v in new_meta.items() if v is not None})
+            if rid:
+                merged["run_id"] = rid
+            state["meta"] = merged
+            return True
+    if reset_to is not None:
+        if had_history:
+            archive_current()
+        with state_lock:
+            _reset_live_state(reset_to, status="preparing")
+        mark_dirty(immediate=True)
+        return True
+    return False
+
+
+def _snapshot_state_locked():
+    return {
+        "meta": dict(state["meta"]),
+        "history": list(state["history"]),
+        "latest": state.get("latest"),
+        "best_val": state.get("best_val"),
+        "samples": state.get("samples"),
+    }
+
+
+def _handle_metric(line, is_done, skip_stage):
+    if skip_stage is not None:
+        return False
+    try:
+        m = json.loads(line.split(" ", 1)[1])
+    except Exception:
+        return False
+    if not isinstance(m, dict):
+        return False
+    bv = m.pop("best_val", None)
+    new_samples = m.pop("samples", None)
+    try:
+        step = int(m.get("step", 0))
+    except (TypeError, ValueError):
+        return False
+    status = "done" if is_done else "training"
+
+    with state_lock:
+        stage = state["meta"].get("stage")
+        history = state["history"]
+        last_step = int(history[-1].get("step", 0)) if history else 0
+        if step < last_step:
+            return False
+        if bv is not None:
+            state["best_val"] = bv
+        if new_samples is not None:
+            state["samples"] = new_samples
+        replay_done = False
+        if step == last_step and history:
+            same = history[-1] == m
+            was_done = state.get("status") == "done"
+            replay_done = same and was_done
+            history[-1] = m
+            state["latest"] = m
+            if is_done:
+                state["status"] = "done"
+                dirty = not replay_done
+            else:
+                dirty = False
+            new_done = is_done
+        else:
+            history.append(m)
+            state["latest"] = m
+            state["status"] = status
+            dirty = True
+            new_done = is_done
+        terminal = _is_terminal_stage(stage)
+    if new_done:
+        archive_current()
+        _write_snapshot(status="done")
+        if not replay_done:
+            print(f"live_sync: done [{stage}] at step {step}", flush=True)
+        return terminal
+    if dirty:
+        mark_dirty(immediate=False)
+        if step % 25 == 0:
+            tl = m.get("train_loss")
+            msg = f"live_sync: step {step}/{state['meta'].get('total_steps')}"
+            if tl is not None:
+                msg += f" train_loss {tl:.4f}"
+            print(msg, flush=True)
+    return False
+
+
 def run_once():
-    meta = state["meta"]
-    history = state["history"]
-    best_val = state["best_val"]
-    samples = state["samples"]
-    last_step = history[-1].get("step", 0) if history else 0
-    last_stage = meta.get("stage")
-    skip_stage = None  # ignore replayed earlier-stage lines after a log-stream reconnect
+    thread = _start_writer()
+    skip_stage = None
     cmd = kaggle_cmd() + ["kernels", "logs", "-f", KERNEL]
     proc = subprocess.Popen(
         cmd,
@@ -102,211 +493,143 @@ def run_once():
     try:
         for raw in proc.stdout:
             line = raw.strip()
+            if line.startswith("LIVE_RUN "):
+                _handle_live_run(line)
+                continue
             if line.startswith("LIVE_STATUS "):
                 try:
                     s = json.loads(line[len("LIVE_STATUS "):])
                 except Exception:
                     continue
-                if not isinstance(s, dict) or history:
-                    continue
-                new_stage = s.get("stage")
-                if new_stage and last_stage and new_stage != last_stage:
-                    continue
-                if s.get("model"):
-                    meta = dict(meta)
-                    meta["model"] = s.get("model")
-                if s.get("model_version"):
-                    meta = dict(meta)
-                    meta["model_version"] = s.get("model_version")
-                if new_stage:
-                    meta = dict(meta)
-                    meta["stage"] = new_stage
-                    last_stage = new_stage
-                state["meta"] = meta
-                payload = {
-                    "status": s.get("status", "preparing"),
-                    "model": meta.get("model", "Ticker"),
-                    "model_version": meta.get("model_version"),
-                    "stage": meta.get("stage"),
-                    "latest": None,
-                    "history": [],
-                    "best_val": None,
-                    "samples": None,
-                }
-                write_payload(payload)
+                _handle_live_status(s)
                 continue
             if line.startswith("LIVE_META "):
                 try:
                     new_meta = json.loads(line[len("LIVE_META "):])
-                    new_stage = new_meta.get("stage")
-                    if new_stage and last_stage and new_stage != last_stage:
-                        new_rank = STAGE_ORDER.get(new_stage, 999)
-                        last_rank = STAGE_ORDER.get(last_stage, 999)
-                        if new_rank > last_rank:
-                            # Forward stage transition (e.g. pretrain_512 -> pretrain_1024).
-                            if history:
-                                state["last_completed"] = {
-                                    "meta": dict(meta),
-                                    "history": list(history),
-                                    "best_val": best_val,
-                                    "samples": samples,
-                                }
-                                archive_current(meta, history, best_val, samples)
-                            history = []
-                            last_step = 0
-                            best_val = None
-                            samples = None
-                            meta = new_meta
-                            last_stage = new_stage
-                            skip_stage = None
-                            state["meta"] = meta
-                            state["history"] = history
-                            state["best_val"] = best_val
-                            state["samples"] = samples
-                        else:
-                            # Replayed earlier stage from a restarted log stream; skip it.
-                            skip_stage = new_stage
-                    else:
-                        meta = new_meta
-                        last_stage = new_stage or last_stage
-                        if new_stage == last_stage:
-                            skip_stage = None
-                        state["meta"] = meta
                 except Exception:
-                    pass
+                    continue
+                if _handle_live_meta(new_meta):
+                    skip_stage = None
+                else:
+                    skip_stage = (new_meta or {}).get("stage") if isinstance(new_meta, dict) else None
                 continue
             if not (line.startswith("LIVE_METRIC ") or line.startswith("LIVE_DONE ")):
                 continue
-            if skip_stage is not None:
-                continue
-            status = "done" if line.startswith("LIVE_DONE ") else "training"
-            try:
-                m = json.loads(line.split(" ", 1)[1])
-            except Exception:
-                continue
-            if not isinstance(m, dict):
-                continue
-            bv = m.pop("best_val", None)
-            if bv is not None:
-                best_val = bv
-            new_samples = m.pop("samples", None)
-            if new_samples is not None:
-                samples = new_samples
-            try:
-                step = int(m.get("step", 0))
-            except (TypeError, ValueError):
-                continue
-            state["meta"] = meta
-            state["best_val"] = best_val
-            state["samples"] = samples
-            if step < last_step:
-                continue
-            if history and history[-1].get("step") == step:
-                history[-1] = m
-            else:
-                history.append(m)
-                last_step = step
-            payload = {
-                "status": status,
-                "model": meta.get("model", "Ticker"),
-                "model_version": meta.get("model_version"),
-                "stage": meta.get("stage"),
-                "latest": m,
-                "history": history,
-                "best_val": best_val,
-                "n_params": meta.get("n_params"),
-                "step": step,
-                "total_steps": meta.get("total_steps"),
-                "n_tokens": meta.get("n_tokens"),
-                "train_tokens": meta.get("train_tokens"),
-                "val_tokens": meta.get("val_tokens"),
-                "tokens_seen": m.get("tokens_seen"),
-                "tokens_total": meta.get("tokens_total"),
-                "tokens_remaining": m.get("tokens_remaining"),
-                "grad_clip": meta.get("grad_clip"),
-                "git_sha": meta.get("git_sha"),
-                "dataset_fingerprint": meta.get("dataset_fingerprint"),
-                "tokenizer_fingerprint": meta.get("tokenizer_fingerprint"),
-                "samples": samples,
-                "gpu": meta.get("gpu"),
-                "gpu_count": meta.get("gpu_count"),
-            }
-            write_payload(payload)
-            if status == "done":
-                stage_name = str(meta.get("stage") or "")
-                archive_current(meta, history, best_val, samples)
-                print(f"live_sync: done [{stage_name}] at step {step}", flush=True)
-                if stage_name.startswith("pretrain"):
-                    # Stay connected to pick up pretrain_1024 / Stage 2 SFT automatically.
-                    continue
+            is_done = line.startswith("LIVE_DONE ")
+            if _handle_metric(line, is_done, skip_stage):
                 return True
-            if step % 25 == 0:
-                tl = m.get("train_loss")
-                msg = f"live_sync: step {step}/{meta.get('total_steps')}"
-                if tl is not None:
-                    msg += f" train_loss {tl:.4f}"
-                print(msg, flush=True)
     finally:
         try:
             proc.terminate()
         except Exception:
             pass
+        _stop_writer(thread)
     return False
 
 
+def _last_archived_earlier_stage(cur_stage):
+    try:
+        archive = load_archive(HISTORY_OUT)
+    except Exception:
+        return None
+    cur_rank = _stage_rank(cur_stage)
+    best = None
+    for run in archive.get("runs", []):
+        if not isinstance(run, dict):
+            continue
+        if _stage_rank(run.get("stage")) < cur_rank:
+            if best is None or (run.get("archived_at") or "") >= (best.get("archived_at") or ""):
+                best = run
+    if not best:
+        return None
+    meta = {k: best.get(k) for k in META_FIELDS if best.get(k) is not None}
+    history = best.get("history") or []
+    return {
+        "meta": meta,
+        "history": list(history),
+        "latest": best.get("latest"),
+        "best_val": best.get("best_val"),
+        "samples": best.get("samples"),
+    }
+
+
+def finalize_for_kernel(ks):
+    status = "error" if ks == "ERROR" else "done"
+    with state_lock:
+        cur_hist = list(state["history"])
+        cur_meta = dict(state["meta"])
+        cur_step = cur_hist[-1].get("step") if cur_hist else None
+        cur_total = cur_meta.get("total_steps")
+        incomplete = cur_step is not None and cur_total is not None and cur_step < cur_total
+        last_completed = state.get("last_completed")
+        use = {
+            "meta": cur_meta,
+            "history": cur_hist,
+            "latest": state.get("latest"),
+            "best_val": state.get("best_val"),
+            "samples": state.get("samples"),
+        }
+        cur_is_complete = bool(cur_hist) and not incomplete
+    if status == "done" and cur_is_complete:
+        archive_current()
+    if incomplete:
+        if last_completed:
+            use = last_completed
+        else:
+            prev = _last_archived_earlier_stage(cur_meta.get("stage"))
+            if prev:
+                use = prev
+    use_history = use["history"]
+    latest = use_history[-1] if use_history else use.get("latest")
+    payload_status = status
+    if use is not None and use["meta"] != cur_meta and ks == "ERROR":
+        # Showing the last completed stage instead of an incomplete one.
+        payload_status = "done"
+    payload = build_run_payload(
+        use["meta"], use_history, use["best_val"], use["samples"],
+        latest=latest, status=payload_status,
+        step=(latest.get("step") if isinstance(latest, dict) else use["meta"].get("step")),
+    )
+    with write_lock:
+        write_payload(payload)
+    print(
+        f"live_sync: kernel status {ks}; marked {payload['status']} "
+        f"(stage={payload['stage']} step={payload['step']})",
+        flush=True,
+    )
+
+
+def wait_for_new_run(poll_interval=30.0):
+    """Stay alive after the final stage so systemd does not restart and replay."""
+    print("live_sync: final state saved; waiting for a new Kaggle run", flush=True)
+    while True:
+        time.sleep(poll_interval)
+        ks = kernel_status()
+        if ks in ("RUNNING", "QUEUED"):
+            print(f"live_sync: kernel status {ks}; resuming log stream", flush=True)
+            return
+
+
 def main():
+    load_existing_state()
     while True:
         try:
             if run_once():
-                return
+                wait_for_new_run()
+                continue
         except Exception as e:
             print("live_sync error:", e, flush=True)
 
         ks = kernel_status()
         if ks and ks not in ("RUNNING", "QUEUED"):
-            # Kernel is no longer running; don't keep replaying the log stream.
-            # If the current stage is incomplete but a previous stage completed,
-            # show the last completed stage metrics (end-of-session result).
-            use = state
-            status = "error" if ks == "ERROR" else "done"
-            cur_hist = state["history"]
-            cur_meta = state["meta"]
-            cur_step = cur_hist[-1].get("step") if cur_hist else None
-            cur_total = cur_meta.get("total_steps")
-            incomplete = cur_step is not None and cur_total is not None and cur_step < cur_total
-            if incomplete and state.get("last_completed"):
-                use = state["last_completed"]
-                # keep status as error to signal the run ended abnormally
-            payload = {
-                "status": "done" if (use is state.get("last_completed") and ks == "ERROR") else status,
-                "model": use["meta"].get("model", "Ticker"),
-                "model_version": use["meta"].get("model_version"),
-                "stage": use["meta"].get("stage"),
-                "latest": use["history"][-1] if use["history"] else None,
-                "history": use["history"],
-                "best_val": use["best_val"],
-                "n_params": use["meta"].get("n_params"),
-                "step": (use["history"][-1].get("step") if use["history"] else use["meta"].get("step")),
-                "total_steps": use["meta"].get("total_steps"),
-                "n_tokens": use["meta"].get("n_tokens"),
-                "train_tokens": use["meta"].get("train_tokens"),
-                "val_tokens": use["meta"].get("val_tokens"),
-                "tokens_seen": (use["history"][-1].get("tokens_seen") if use["history"] else None),
-                "tokens_total": use["meta"].get("tokens_total"),
-                "tokens_remaining": (use["history"][-1].get("tokens_remaining") if use["history"] else None),
-                "grad_clip": use["meta"].get("grad_clip"),
-                "git_sha": use["meta"].get("git_sha"),
-                "dataset_fingerprint": use["meta"].get("dataset_fingerprint"),
-                "tokenizer_fingerprint": use["meta"].get("tokenizer_fingerprint"),
-                "samples": use["samples"],
-                "gpu": use["meta"].get("gpu"),
-                "gpu_count": use["meta"].get("gpu_count"),
-            }
-            write_payload(payload)
-            print(f"live_sync: kernel status {ks}; marked {payload['status']} (stage={payload['stage']} step={payload['step']})", flush=True)
-            return
+            finalize_for_kernel(ks)
+            wait_for_new_run()
+            continue
 
-        print("live_sync: log stream closed, reconnecting...", flush=True)
+        if ks is None:
+            print("live_sync: kernel status unavailable, reconnecting...", flush=True)
+        else:
+            print("live_sync: log stream closed, reconnecting...", flush=True)
         time.sleep(5)
 
 

@@ -17,8 +17,97 @@ try:
 except Exception:
     _liger_flce_function = None
 
-_CE_BACKEND = "chunked_fallback"
-_CE_PROBE_NOTES = []
+class LinearCEBackend:
+    """Own linear-CE backend selection, probing, fallback and diagnostics."""
+
+    def __init__(self):
+        self.name = "chunked_fallback"
+        self.notes = []
+
+    def reset(self) -> None:
+        self.name = "chunked_fallback"
+        self.notes.clear()
+
+    def select(self, name: str) -> None:
+        self.name = name
+
+    def note(self, text: str) -> None:
+        self.notes.append(text)
+
+    def probe(self, device, dtype=torch.float16) -> bool:
+        """Pick the fastest verified fused linear-CE backend for this GPU."""
+        self.reset()
+        if torch.device(device).type != "cuda":
+            self.note("cuda unavailable; using chunked fallback")
+            return False
+
+        candidates = []
+        if _cce_linear_cross_entropy is not None:
+            candidates.append({
+                "name": "cut_cross_entropy",
+                "fn": lambda e, w, t: _cce_linear_cross_entropy(e, w, t, reduction="mean"),
+                "vocab_size": 128,
+            })
+        else:
+            self.note("cut_cross_entropy not installed")
+
+        if _liger_flce_function is not None:
+            # V=20000 exercises the same 32768-wide Triton block used by the
+            # real 50304-token vocabulary so T4 resource limits fail here.
+            candidates.append({
+                "name": "liger_flce",
+                "fn": _liger_linear_cross_entropy,
+                "vocab_size": 20000,
+            })
+        else:
+            self.note("liger-kernel not installed")
+
+        for candidate in candidates:
+            name = candidate["name"]
+            try:
+                if _validate_ce_backend(candidate["fn"], device, dtype, vocab_size=candidate["vocab_size"]):
+                    self.select(name)
+                    return True
+                self.note(f"{name}: validation failed")
+            except Exception as exc:
+                self.note(f"{name}: {type(exc).__name__}: {str(exc)[:400]}")
+        return False
+
+    def loss(self, hidden, weight, targets, loss_mask=None):
+        """Dispatch linear CE to the selected backend and fall back at runtime."""
+        e = hidden.reshape(-1, hidden.size(-1))
+        t = targets.reshape(-1)
+        if loss_mask is not None:
+            mask = loss_mask.reshape(-1).bool()
+            e = e[mask]
+            t = t[mask]
+        e = e.contiguous()
+        t = t.contiguous()
+        if e.numel() == 0:
+            return e.float().sum() * 0.0 + weight.float().sum() * 0.0
+        compute_dtype = _autocast_float_dtype()
+        if compute_dtype is None:
+            compute_dtype = e.dtype if e.dtype in (torch.float16, torch.bfloat16) else torch.float32
+        if e.dtype != compute_dtype:
+            e = e.to(compute_dtype)
+        w = weight.to(compute_dtype) if weight.dtype != compute_dtype else weight
+        if not torch.is_grad_enabled():
+            e = e.detach()
+            w = w.detach()
+        if self.name == "cut_cross_entropy" and _cce_linear_cross_entropy is not None:
+            try:
+                return _cce_linear_cross_entropy(e, w, t, reduction="mean")
+            except Exception:
+                self.select("chunked_fallback")
+        elif self.name == "liger_flce" and _liger_flce_function is not None:
+            try:
+                return _liger_linear_cross_entropy(e, w, t)
+            except Exception:
+                self.select("chunked_fallback")
+        return _ChunkedLinearCrossEntropy.apply(e, w, t, CE_CHUNK_SIZE, compute_dtype)
+
+
+CE_BACKEND = LinearCEBackend()
 # Larger chunks = fewer Python/launch round-trips and better GEMM utilization.
 # 4096 * 50304 logits is ~0.4GB fp16 / ~0.8GB fp32 probs on T4 16GB (safe).
 CE_CHUNK_SIZE = 4096
@@ -42,76 +131,85 @@ def rms_norm(x, weight, eps=1e-6):
 
 
 class _ChunkedLinearCrossEntropy(torch.autograd.Function):
-    """Exact linear+CE with chunked logits, gradients cached from forward.
+    """Exact linear+CE with chunked logits and recomputation in backward.
 
     Avoids materializing the full [tokens, vocab] logits and fp32 CE
-    intermediates at once. Because the loss feeds a scalar downstream gradient,
-    input/weight gradients are computed while each chunk's probabilities are in
-    cache and only the final per-chunk gradients are saved; backward needs no
-    logits recomputation. Used when a fused CE kernel is unavailable.
+    intermediates at once. Used only when cut_cross_entropy is unavailable.
     """
 
     @staticmethod
     def forward(ctx, x, weight, targets, chunk_size, compute_dtype):
-        N, D = x.shape
-        V = weight.shape[0]
+        N = x.shape[0]
         w = weight.to(compute_dtype) if weight.dtype != compute_dtype else weight
         total_loss = torch.zeros((), device=x.device, dtype=torch.float32)
         total = max(1, N)
-        need_grad = any(ctx.needs_input_grad[:2])
-        grad_x = torch.empty_like(x) if need_grad else None
-        grad_w = torch.zeros((V, D), device=x.device, dtype=torch.float32) if need_grad else None
         for start in range(0, N, chunk_size):
-            end = min(start + chunk_size, N)
-            m = end - start
-            e = x[start:end]
+            e = x[start:start + chunk_size]
             if e.dtype != compute_dtype:
                 e = e.to(compute_dtype)
-            t = targets[start:end]
+            t = targets[start:start + chunk_size]
             logits = F.linear(e, w)
             log_probs = F.log_softmax(logits, dim=-1, dtype=torch.float32)
             total_loss.add_(F.nll_loss(log_probs, t, reduction="sum"))
-            del logits
-            if not need_grad:
-                del log_probs
-                continue
-            probs = log_probs.exp_()
-            probs[torch.arange(m, device=x.device), t] -= 1.0
-            g = probs.to(compute_dtype)
-            del probs, log_probs
-            gx = torch.matmul(g, w)
-            grad_x[start:end] = gx.to(x.dtype) if gx.dtype != x.dtype else gx
-            del gx
-            grad_w.add_(torch.matmul(g.transpose(0, 1), e).float())
-            del g
+            del logits, log_probs
         loss = total_loss / total
-        ctx.need_grad = need_grad
-        if need_grad:
-            ctx.save_for_backward(grad_x, grad_w.to(weight.dtype))
+        ctx.save_for_backward(x, weight, targets)
+        ctx.chunk_size = int(chunk_size)
+        ctx.compute_dtype = compute_dtype
         ctx.total = total
         return loss
 
     @staticmethod
     def backward(ctx, grad_out):
-        if not ctx.need_grad:
-            return None, None, None, None, None
-        grad_x, grad_w = ctx.saved_tensors
+        x, weight, targets = ctx.saved_tensors
+        N, D = x.shape
+        V = weight.shape[0]
+        dtype = ctx.compute_dtype
+        chunk_size = ctx.chunk_size
+        w = weight.to(dtype) if weight.dtype != dtype else weight
+        grad_x = torch.empty_like(x)
+        grad_w = torch.zeros((V, D), device=weight.device, dtype=torch.float32)
         scale = grad_out.float() / ctx.total
-        grad_x.mul_(scale)
-        grad_w.mul_(scale)
-        return grad_x, grad_w, None, None, None
+        row_idx = torch.arange(chunk_size, device=weight.device)
+        for start in range(0, N, chunk_size):
+            end = min(start + chunk_size, N)
+            m = end - start
+            t = targets[start:end]
+            e = x[start:end]
+            if e.dtype != dtype:
+                e = e.to(dtype)
+            logits = F.linear(e, w)
+            probs = F.softmax(logits, dim=-1, dtype=torch.float32)
+            probs[row_idx[:m], t] -= 1.0
+            probs.mul_(scale)
+            g = probs.to(dtype)
+            del probs, logits
+            gx = torch.matmul(g, w)
+            grad_x[start:end] = gx.to(x.dtype) if gx.dtype != x.dtype else gx
+            del gx
+            grad_w.add_(torch.matmul(g.transpose(0, 1), e).float())
+            del g
+        return grad_x, grad_w.to(weight.dtype), None, None, None
+
+
+def _linear_cross_entropy_impl(hidden, weight, targets, loss_mask=None):
+    # Masking happens inside this compiler-disabled function so the compiled
+    # transformer body always sees fixed-shape, full-batch activations.
+    return CE_BACKEND.loss(hidden, weight, targets, loss_mask)
+
+
+# Keep the CE implementation opaque to torch.compile so Triton kernels/custom
+# autograd do not cause tracing failures; the transformer body stays compiled.
+linear_cross_entropy_loss = torch.compiler.disable(_linear_cross_entropy_impl)
 
 
 def _liger_linear_cross_entropy(e, w, t):
-    """Fused linear+CE via Liger's online-softmax kernel.
+    """Run Liger fused linear CE and normalize like F.cross_entropy(mean).
 
-    Liger computes input/weight gradients in its forward pass, so the logits GEMM
-    runs only once per microbatch and no fp32 [tokens, vocab] tensors are made.
-    We ask for reduction="sum" and normalize the loss afterwards: with
-    reduction="mean" Liger divides the fp16 logit gradients by the token count
-    inside the kernel before storing them, which underflows to zero for less
-    likely classes in fp16 on T4. Keeping the stored gradients unnormalized and
-    letting backward scale them (as GradScaler/grad_accum do) preserves them.
+    Liger 0.8.7's kernel divides fp16 gradient blocks by token count before
+    storing them; for low-probability targets this underflows to zero on T4.
+    Using reduction="sum" keeps gradients unscaled in-kernel; we divide the
+    returned scalar loss (and thus its gradient) in fp32 outside the kernel.
     """
     out = _liger_flce_function.apply(
         e,
@@ -120,12 +218,12 @@ def _liger_linear_cross_entropy(e, w, t):
         None,  # bias
         None,  # ce_weight
         -100,  # ignore_index
-        0.0,  # lse_square_scale
-        0.0,  # label_smoothing
-        "sum",
+        0.0,   # lse_square_scale
+        0.0,   # label_smoothing
+        "sum",  # reduction
         None,  # softcap
         False,  # return_z_loss
-        torch.float32,  # accum_dtype (fp32 weight-grad accumulation on T4)
+        torch.float32,  # accum_dtype
         False,  # use_token_scaling
         False,  # return_token_accuracy
         False,  # return_predicted_tokens
@@ -134,51 +232,12 @@ def _liger_linear_cross_entropy(e, w, t):
         LIGER_CHUNK_MEM_CONST,
     )
     loss = out[0] if isinstance(out, tuple) else out
-    return loss / max(1, t.numel())
+    n = max(1, t.numel())
+    return loss / n
 
 
-def _linear_cross_entropy_impl(hidden, weight, targets, loss_mask=None):
-    global _CE_BACKEND
-    # Masking happens inside this compiler-disabled function so the compiled
-    # transformer body always sees fixed-shape, full-batch activations.
-    e = hidden.reshape(-1, hidden.size(-1))
-    t = targets.reshape(-1)
-    if loss_mask is not None:
-        mask = loss_mask.reshape(-1).bool()
-        e = e[mask]
-        t = t[mask]
-    e = e.contiguous()
-    t = t.contiguous()
-    if e.numel() == 0:
-        return e.float().sum() * 0.0 + weight.float().sum() * 0.0
-    compute_dtype = _autocast_float_dtype()
-    if compute_dtype is None:
-        compute_dtype = e.dtype if e.dtype in (torch.float16, torch.bfloat16) else torch.float32
-    if e.dtype != compute_dtype:
-        e = e.to(compute_dtype)
-    w = weight.to(compute_dtype) if weight.dtype != compute_dtype else weight
-    if not torch.is_grad_enabled():
-        e = e.detach()
-        w = w.detach()
-    if _CE_BACKEND == "cut_cross_entropy" and _cce_linear_cross_entropy is not None:
-        try:
-            return _cce_linear_cross_entropy(e, w, t, reduction="mean")
-        except Exception:
-            _CE_BACKEND = "chunked_fallback"
-    elif _CE_BACKEND == "liger_flce" and _liger_flce_function is not None:
-        try:
-            return _liger_linear_cross_entropy(e, w, t)
-        except Exception:
-            _CE_BACKEND = "chunked_fallback"
-    return _ChunkedLinearCrossEntropy.apply(e, w, t, CE_CHUNK_SIZE, compute_dtype)
-
-
-# Keep the CE implementation opaque to torch.compile so Triton kernels/custom
-# autograd do not cause tracing failures; the transformer body stays compiled.
-linear_cross_entropy_loss = torch.compiler.disable(_linear_cross_entropy_impl)
-
-
-def _check_ce_backend(fn, device, dtype, vocab_size=128):
+def _validate_ce_backend(fn, device, dtype, vocab_size=128):
+    """Numerically check a candidate CE backend against fp32 reference."""
     torch.manual_seed(0)
     e = torch.randn(64, 64, device=device, dtype=dtype, requires_grad=True)
     w = torch.randn(vocab_size, 64, device=device, dtype=dtype, requires_grad=True)
@@ -200,58 +259,34 @@ def _check_ce_backend(fn, device, dtype, vocab_size=128):
             (w.grad.float() - w_ref.grad * loss_scale).norm() / (w_ref.grad.norm() * loss_scale + 1e-8)
         )
         loss_diff = abs(float(loss.item()) - float(ref.item()))
+    # Tolerances are dtype-aware: fp32 should be very close; fp16/bf16 allow
+    # normal kernel rounding but still reject clearly broken gradients.
+    if dtype == torch.float32:
+        loss_tol, grad_tol = 5e-4, 5e-3
+    elif dtype == torch.bfloat16:
+        loss_tol, grad_tol = 2e-2, 5e-2
+    else:  # fp16
+        loss_tol, grad_tol = 2e-2, 5e-2
     return (
         torch.isfinite(loss).item()
         and torch.isfinite(e.grad).all().item()
         and torch.isfinite(w.grad).all().item()
-        and loss_diff < 5e-2
-        and grad_e_rel < 1e-1
-        and grad_w_rel < 1e-1
+        and loss_diff < loss_tol
+        and grad_e_rel < grad_tol
+        and grad_w_rel < grad_tol
     )
 
 
 def probe_fused_ce(device, dtype=torch.float16):
-    """Pick the fastest verified fused linear-CE backend for this GPU."""
-    global _CE_BACKEND
-    _CE_BACKEND = "chunked_fallback"
-    _CE_PROBE_NOTES.clear()
-    if torch.device(device).type != "cuda":
-        _CE_PROBE_NOTES.append("cuda unavailable; using chunked fallback")
-        return False
-    candidates = []
-    if _cce_linear_cross_entropy is not None:
-        candidates.append(
-            (
-                "cut_cross_entropy",
-                lambda e, w, t: _cce_linear_cross_entropy(e, w, t, reduction="mean"),
-                128,
-            )
-        )
-    else:
-        _CE_PROBE_NOTES.append("cut_cross_entropy not installed")
-    if _liger_flce_function is not None:
-        # V=20000 exercises the same 32768-wide Triton block used by the real
-        # 50304-token vocabulary so T4 resource limits fail here, not mid-step.
-        candidates.append(("liger_flce", _liger_linear_cross_entropy, 20000))
-    else:
-        _CE_PROBE_NOTES.append("liger-kernel not installed")
-    for name, fn, vocab_size in candidates:
-        try:
-            if _check_ce_backend(fn, device, dtype, vocab_size=vocab_size):
-                _CE_BACKEND = name
-                return True
-            _CE_PROBE_NOTES.append(f"{name}: validation failed")
-        except Exception as exc:
-            _CE_PROBE_NOTES.append(f"{name}: {type(exc).__name__}: {str(exc)[:400]}")
-    return False
+    return CE_BACKEND.probe(device, dtype)
 
 
 def ce_backend_name():
-    return _CE_BACKEND
+    return CE_BACKEND.name
 
 
 def ce_probe_notes():
-    return list(_CE_PROBE_NOTES)
+    return list(CE_BACKEND.notes)
 
 
 class RMSNorm(nn.Module):
@@ -369,11 +404,14 @@ class GQA(nn.Module):
             v = torch.cat([pv, v], dim=2)
         new_cache = (k, v) if return_cache else None
 
-        # expand kv heads
+        # Repeat K/V heads instead of SDPA enable_gqa: on T4 (sm75) flash
+        # attention is unavailable and memory-efficient attention rejects GQA,
+        # so enable_gqa silently falls back to math and materializes [B,H,T,T]
+        # scores per layer. Expanding K/V keeps the fused causal kernel.
         k = k.repeat_interleave(self.groups, dim=1)
         v = v.repeat_interleave(self.groups, dim=1)
 
-        # flash attention via SDPA
+        # flash / memory-efficient attention via SDPA
         attn_drop = self.dropout if self.training else 0.0
         if attn_mask is not None:
             y = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p=attn_drop, is_causal=False)

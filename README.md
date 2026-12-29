@@ -69,12 +69,14 @@ proxy, which forwards to `METRICS_API_URL` server-side (default
 or browser bundle. The dashboard polls once per second using partial
 `?since=<step>` updates and pauses while the browser tab is hidden.
 
-The `/history` section is independent of the live feed: it loads the static
-`dashboard/public/history.json` snapshot once, with its own run selector,
-charts, metrics tables, and eval samples. `live_sync.py` appends completed
-stages to that archive, so old trainings stay viewable after the live
-dashboard moves on to a new stage. You can also open it from the `history`
-link in the dashboard navigation.
+The `/history` section has its own run selector, charts, metrics tables, and
+eval samples. It reads the live archive through the same-origin `/api/history`
+proxy (`serve_api.py` serves `/history` from `dashboard/public/history.json`),
+so newly completed stages appear automatically without redeploying the
+dashboard. `live_sync.py` archives each completed stage once and resumes from
+`metrics.json` on restart, so replayed Kaggle log lines do not reset the live
+chart back to step 1. Completed stages are added to `/history`, and the live
+page stays open until you choose to open `/history` yourself.
 
 While Kaggle trains:
 ```bash

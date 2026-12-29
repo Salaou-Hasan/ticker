@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/dashboard"
+cd "$(dirname "$0")/../dashboard"
 
 # Metrics upstream URL is kept server-side and proxied through /api/metrics.
 API_URL="${METRICS_API_URL:-${1:-}}"

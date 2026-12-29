@@ -90,7 +90,89 @@ def _write_raw_tensor(path, tensor):
             mm.close()
 
 
-class CachedTokenDataset:
+class TokenDataset:
+    """Batch packing, doc-id masking and validation batches over a token store.
+
+    Storage adapters only provide ``total_tokens``, ``storage_dtype``,
+    ``has_masks`` and the two read methods. Everything a sampler or trainer
+    needs lives here so both storage forms share one implementation.
+    """
+
+    fingerprint = None
+    domain = "default"
+    has_masks = False
+
+    def __len__(self):
+        return int(self.total_tokens)
+
+    def _read_tokens(self, start, length):
+        raise NotImplementedError
+
+    def _read_masks(self, start, length):
+        raise NotImplementedError
+
+    def read_range(self, start, length):
+        if start < 0 or start + length > self.total_tokens:
+            raise IndexError("range exceeds dataset")
+        out_t = self._read_tokens(start, length)
+        out_m = self._read_masks(start, length)
+        if out_m is None:
+            out_m = torch.ones(length, dtype=torch.uint8)
+        return out_t, out_m
+
+    def pack_starts(self, starts, block_size, doc_boundary_id=None, need_mask=True):
+        starts_list = starts.tolist() if torch.is_tensor(starts) else list(starts)
+        B = len(starts_list)
+        T = int(block_size)
+        x = torch.empty((B, T), dtype=self.storage_dtype)
+        y = torch.empty((B, T), dtype=self.storage_dtype)
+        m = torch.empty((B, T), dtype=torch.uint8) if need_mask else None
+        use_masks = need_mask and self.has_masks
+        for i, s in enumerate(starts_list):
+            s_int = int(s)
+            toks = self._read_tokens(s_int, T + 1)
+            x[i] = toks[:-1]
+            y[i] = toks[1:]
+            if need_mask:
+                if use_masks:
+                    masks = self._read_masks(s_int, T + 1)
+                    m[i] = masks[1:].to(torch.uint8)
+                else:
+                    m[i] = 1
+        if doc_boundary_id is not None:
+            x_ids = unpack_tokens(x)
+            d = compute_doc_ids(x_ids, doc_boundary_id)
+            return x, y, m, d
+        return x, y, m
+
+    def get_batch(self, batch_size, block_size, rng=None, doc_boundary_id=None, need_mask=True):
+        max_start = self.total_tokens - block_size - 1
+        if max_start <= 0:
+            raise ValueError("dataset smaller than block size")
+        starts = torch.randint(0, max_start, (batch_size,), generator=rng if isinstance(rng, torch.Generator) else None)
+        return self.pack_starts(starts, block_size, doc_boundary_id=doc_boundary_id, need_mask=need_mask)
+
+    def get_val_batches(self, batch_size, block_size, n_batches, seed=1337, doc_boundary_id=None, need_mask=True):
+        """Deterministic validation batches evenly spread over the dataset."""
+        max_start = self.total_tokens - block_size - 1
+        if max_start <= 0:
+            raise ValueError("dataset smaller than block size")
+        total_needed = max(1, n_batches * batch_size)
+        if max_start >= total_needed:
+            all_starts = torch.linspace(0, max_start - 1, steps=total_needed, dtype=torch.float64).long()
+        else:
+            g = torch.Generator().manual_seed(int(seed))
+            all_starts = torch.randint(0, max_start, (total_needed,), generator=g)
+        batches = []
+        for i in range(n_batches):
+            chunk = all_starts[i * batch_size:(i + 1) * batch_size]
+            if len(chunk) < batch_size:
+                break
+            batches.append(self.pack_starts(chunk, block_size, doc_boundary_id=doc_boundary_id, need_mask=need_mask))
+        return batches
+
+
+class CachedTokenDataset(TokenDataset):
     def __init__(self, cache_dir):
         self.cache_dir = cache_dir
         with open(os.path.join(cache_dir, "metadata.json"), encoding="utf-8") as f:
@@ -144,29 +226,7 @@ class CachedTokenDataset:
         prev = 0 if i == 0 else self.cumulative[i - 1]
         return i, int(global_idx - prev)
 
-    def read_range(self, start, length):
-        if start < 0 or start + length > self.total_tokens:
-            raise IndexError("range exceeds dataset")
-        out_t = torch.empty(length, dtype=self.storage_dtype)
-        out_m = torch.empty(length, dtype=torch.uint8)
-        pos = start
-        remaining = length
-        offset = 0
-        while remaining > 0:
-            shard_idx, local = self._locate(pos)
-            take = min(self.shard_lengths[shard_idx] - local, remaining)
-            out_t[offset:offset + take] = self.shards[shard_idx][local:local + take]
-            m_shard = self.mask_shards[shard_idx]
-            if m_shard is not None:
-                out_m[offset:offset + take] = m_shard[local:local + take]
-            else:
-                out_m[offset:offset + take] = 1
-            pos += take
-            remaining -= take
-            offset += take
-        return out_t, out_m
-
-    def _read_tokens_fast(self, start, length):
+    def _read_tokens(self, start, length):
         shard_idx, local = self._locate(start)
         if local + length <= self.shard_lengths[shard_idx]:
             return self.shards[shard_idx][local:local + length]
@@ -183,7 +243,7 @@ class CachedTokenDataset:
             offset += take
         return out_t
 
-    def _read_masks_fast(self, start, length):
+    def _read_masks(self, start, length):
         shard_idx, local = self._locate(start)
         ms = self.mask_shards[shard_idx]
         if ms is None:
@@ -207,59 +267,30 @@ class CachedTokenDataset:
             offset += take
         return out_m
 
-    def _pack_starts(self, starts, block_size, doc_boundary_id=None, need_mask=True):
-        starts_list = starts.tolist() if torch.is_tensor(starts) else list(starts)
-        B = len(starts_list)
-        T = int(block_size)
-        x = torch.empty((B, T), dtype=self.storage_dtype)
-        y = torch.empty((B, T), dtype=self.storage_dtype)
-        m = torch.empty((B, T), dtype=torch.uint8) if need_mask else None
-        use_masks = need_mask and self.has_masks
-        for i, s in enumerate(starts_list):
-            s_int = int(s)
-            toks = self._read_tokens_fast(s_int, T + 1)
-            x[i] = toks[:-1]
-            y[i] = toks[1:]
-            if need_mask:
-                if use_masks:
-                    masks = self._read_masks_fast(s_int, T + 1)
-                    m[i] = masks[1:].to(torch.uint8)
-                else:
-                    m[i] = 1
-        if doc_boundary_id is not None:
-            x_ids = unpack_tokens(x)
-            d = compute_doc_ids(x_ids, doc_boundary_id)
-            return x, y, m, d
-        return x, y, m
 
-    def get_batch(self, batch_size, block_size, rng=None, doc_boundary_id=None, need_mask=True):
-        max_start = self.total_tokens - block_size - 1
-        if max_start <= 0:
-            raise ValueError("dataset smaller than block size")
-        starts = torch.randint(0, max_start, (batch_size,), generator=rng if isinstance(rng, torch.Generator) else None)
-        return self._pack_starts(starts, block_size, doc_boundary_id=doc_boundary_id, need_mask=need_mask)
+class LegacyMemmapDataset(TokenDataset):
+    """Storage adapter for legacy flat train.bin/val.bin arrays."""
 
-    def get_val_batches(self, batch_size, block_size, n_batches, seed=1337, doc_boundary_id=None, need_mask=True):
-        """Deterministic validation batches evenly spread over the dataset."""
-        max_start = self.total_tokens - block_size - 1
-        if max_start <= 0:
-            raise ValueError("dataset smaller than block size")
-        total_needed = max(1, n_batches * batch_size)
-        if max_start >= total_needed:
-            all_starts = torch.linspace(0, max_start - 1, steps=total_needed, dtype=torch.float64).long()
+    def __init__(self, data_path, mask_path=None, dtype=None):
+        dtype_name = str(dtype) if dtype is not None else "uint16"
+        self.storage_dtype = torch.int16 if "16" in dtype_name else torch.int32
+        elem = 2 if self.storage_dtype == torch.int16 else 4
+        self.total_tokens = os.path.getsize(data_path) // elem
+        self.data = torch.from_file(data_path, shared=False, size=self.total_tokens, dtype=self.storage_dtype)
+        if mask_path and os.path.exists(mask_path):
+            m_n = os.path.getsize(mask_path)
+            self.mask = torch.from_file(mask_path, shared=False, size=m_n, dtype=torch.uint8)
         else:
-            g = torch.Generator().manual_seed(int(seed))
-            all_starts = torch.randint(0, max_start, (total_needed,), generator=g)
-        batches = []
-        for i in range(n_batches):
-            chunk = all_starts[i * batch_size:(i + 1) * batch_size]
-            if len(chunk) < batch_size:
-                break
-            batches.append(self._pack_starts(chunk, block_size, doc_boundary_id=doc_boundary_id, need_mask=need_mask))
-        return batches
+            self.mask = None
+        self.has_masks = self.mask is not None
 
-    def __len__(self):
-        return self.total_tokens
+    def _read_tokens(self, start, length):
+        return self.data[start:start + length]
+
+    def _read_masks(self, start, length):
+        if self.mask is None:
+            return None
+        return self.mask[start:start + length]
 
 
 class EpochBatchSampler:
@@ -302,7 +333,7 @@ class EpochBatchSampler:
             chunk_idx = int(self._order[self.cursor])
             self.cursor += 1
             starts.append(chunk_idx * self.block_size)
-        return self.dataset._pack_starts(
+        return self.dataset.pack_starts(
             starts, self.block_size, doc_boundary_id=self.doc_boundary_id, need_mask=self.need_mask
         )
 

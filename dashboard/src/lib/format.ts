@@ -1,3 +1,10 @@
+export function errorText(e: unknown, fallback: string): string {
+  if (e instanceof Error) {
+    return e.name === "AbortError" ? "timeout" : e.message || fallback;
+  }
+  return fallback;
+}
+
 export const nf = (v: number | null | undefined, d = 3): string =>
   v == null || Number.isNaN(v) ? "—" : v.toFixed(d);
 

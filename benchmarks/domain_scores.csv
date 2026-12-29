@@ -1,0 +1,11 @@
+domain,questions,correct,partially_correct,incorrect,accuracy,mean_score,avg_latency_s,avg_tokens_per_sec,scoring_methods
+general_knowledge,10,4,0,6,0.4,0.4,1.066,60.23,concept_match;exact_match
+mathematics,10,1,0,9,0.1,0.1,0.2038,59.08,exact_match
+logical_reasoning,10,2,0,8,0.2,0.2,0.163,63.09,exact_match
+reading_comprehension,10,6,3,1,0.6,0.75,0.2835,72.71,concept_match;exact_match
+instruction_following,10,0,4,6,0.0,0.1917,1.8864,77.65,instruction_constraints
+conversational_ability,10,3,2,5,0.3,0.625,1.2852,77.73,conversation_rubric
+coding_programming,10,0,5,5,0.0,0.2,4.1297,65.66,code_tests
+scientific_reasoning,10,1,3,6,0.1,0.17,0.4457,61.73,scientific_rubric
+summarization,10,1,9,0,0.1,0.7625,1.1415,59.01,summary_rubric
+uncertainty_hallucination,10,2,1,7,0.2,0.25,0.4336,60.63,exact_match;uncertainty_rubric

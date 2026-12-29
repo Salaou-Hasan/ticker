@@ -69,21 +69,27 @@ def repetition_ratio(text):
     return repeats / len(tokens)
 
 
-def _decode_safe(tokenizer, ids):
+def decode_safe_ids(tokenizer, ids, invalid_fallback=""):
+    """Decode ids, falling back to per-token decode when the sequence is invalid."""
     try:
         return tokenizer.decode(ids)
     except Exception:
         parts = []
         for tid in ids:
-            name = getattr(tokenizer, "token_name", lambda _i: None)(int(tid))
+            tid = int(tid)
+            name = getattr(tokenizer, "token_name", lambda _i: None)(tid)
             if name:
                 parts.append(name)
                 continue
             try:
-                parts.append(tokenizer.decode([int(tid)]))
+                parts.append(tokenizer.decode([tid]))
             except Exception:
-                parts.append("")
+                parts.append(invalid_fallback.format(tid=tid))
         return "".join(parts)
+
+
+def _decode_safe(tokenizer, ids):
+    return decode_safe_ids(tokenizer, ids)
 
 
 def avg_repetition(samples):

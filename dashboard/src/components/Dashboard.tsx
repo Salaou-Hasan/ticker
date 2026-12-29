@@ -7,16 +7,9 @@ import {
   useState,
 } from "react";
 import { API_URL, fetchMetrics, type MetricsResponse } from "@/lib/metrics";
-import { chartDefsFor, formatGpuMemCell, statusClassOf } from "@/lib/charts";
-import { compact, formatDuration, lastAndDelta, nf, sci } from "@/lib/format";
-import UPlotChart, { type ChartSeries } from "@/components/UPlotChart";
-
-function errText(e: unknown, fallback: string): string {
-  if (e instanceof Error) {
-    return e.name === "AbortError" ? "timeout" : e.message || fallback;
-  }
-  return fallback;
-}
+import { statusClassOf } from "@/lib/charts";
+import { errorText, formatDuration, nf } from "@/lib/format";
+import RunView from "@/components/RunView";
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -36,6 +29,7 @@ export default function Dashboard() {
 
   const inFlightRef = useRef<AbortController | null>(null);
   const lastStepRef = useRef(0);
+  const identityRef = useRef<string | null>(null);
   const loadRef = useRef<() => Promise<void>>(async () => {});
 
   const load = useCallback(async () => {
@@ -46,14 +40,20 @@ export default function Dashboard() {
     }
     const ctrl = new AbortController();
     inFlightRef.current = ctrl;
-    const timeout = window.setTimeout(() => ctrl.abort(), 8000);
+    const timeout = window.setTimeout(() => ctrl.abort(), 15000);
     try {
       const d = await fetchMetrics(url, ctrl.signal);
       if (inFlightRef.current !== ctrl) return;
+      const identity = `${d.stage ?? ""}|${d.run_id ?? d.model_version ?? ""}`;
       if (d.partial) {
-        if (lastStepRef.current > 0 && (d.latest?.step ?? 0) < lastStepRef.current) {
-          // Run changed or metrics went backwards: reload the full history.
+        const changedStage = identityRef.current !== null && identityRef.current !== identity;
+        if (
+          lastStepRef.current > 0 &&
+          (changedStage || (d.latest?.step ?? 0) < lastStepRef.current)
+        ) {
+          // Stage or run changed, or metrics went backwards: reload full history.
           lastStepRef.current = 0;
+          identityRef.current = null;
           inFlightRef.current = null;
           window.setTimeout(() => {
             void loadRef.current();
@@ -72,12 +72,13 @@ export default function Dashboard() {
       } else {
         setData({ ...d, history: d.history ?? [] });
       }
+      identityRef.current = identity;
       const latestStep = d.latest?.step ?? d.step;
       if (typeof latestStep === "number") lastStepRef.current = latestStep;
       setError(null);
     } catch (e: unknown) {
       if (inFlightRef.current === ctrl) {
-        setError(errText(e, "fetch failed"));
+        setError(errorText(e, "fetch failed"));
       }
     } finally {
       window.clearTimeout(timeout);
@@ -157,28 +158,11 @@ export default function Dashboard() {
 
   const history = useMemo(() => data?.history ?? [], [data]);
   const latest = data?.latest ?? null;
-  const chartDefs = useMemo(() => chartDefsFor(history), [history]);
-  const steps = useMemo(() => history.map((m) => m.step), [history]);
-
   const samples = data?.samples ?? [];
   const modelName = data?.model || "Ticker";
   const status = data?.status ?? (error ? "error" : "idle");
   const statusClass = statusClassOf(status, Boolean(data), error);
   const latestStep = latest?.step ?? data?.step ?? null;
-
-  const tokensSeen = latest?.tokens_seen ?? data?.tokens_seen ?? null;
-  const tokensTotal = data?.tokens_total ?? null;
-  const tokensRemaining =
-    latest?.tokens_remaining ??
-    data?.tokens_remaining ??
-    (tokensSeen != null && tokensTotal != null
-      ? Math.max(0, tokensTotal - tokensSeen)
-      : null);
-  const tokensPctNum =
-    tokensSeen != null && tokensTotal
-      ? Math.max(0, Math.min(100, (tokensSeen / tokensTotal) * 100))
-      : null;
-  const tokensPct = tokensPctNum != null ? tokensPctNum.toFixed(1) + "%" : null;
 
   // ETA: remaining steps x average observed step time.
   const totalSteps = data?.total_steps ?? null;
@@ -201,31 +185,6 @@ export default function Dashboard() {
       : null;
   const etaLabel =
     etaSeconds != null ? `≈ ${formatDuration(etaSeconds)}` : null;
-
-  const gpuMemAll = latest?.gpu_mem_gb_all;
-  const gpuAll =
-    Array.isArray(gpuMemAll) && gpuMemAll.length
-      ? gpuMemAll.map((v) => Number(v))
-      : null;
-  const gpuMemValue = gpuAll && gpuAll.length > 1
-    ? gpuAll.map((v) => v.toFixed(2)).join(" / ")
-    : nf(latest?.gpu_mem_gb, 2);
-  const gpuMemLabel = gpuAll && gpuAll.length > 1 ? `gpu mem (${gpuAll.length}x)` : "gpu mem";
-  const gpuMemSub = gpuAll && gpuAll.length > 1
-    ? "total " + gpuAll.reduce((acc, v) => acc + v, 0).toFixed(2) + " GB"
-    : data?.gpu && /x\s*[2-9]/i.test(data.gpu)
-      ? "1 GPU reported"
-      : "GB allocated";
-  const gpuMemTooltip = gpuAll && gpuAll.length
-    ? [
-        ...gpuAll.map((v, i) => `GPU ${i}: ${v.toFixed(2)} GB`),
-        gpuAll.length > 1
-          ? `Total: ${gpuAll.reduce((acc, v) => acc + v, 0).toFixed(2)} GB`
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n")
-    : "GPU memory allocated";
 
   function go(id: string) {
     setTab(id);
@@ -261,6 +220,7 @@ export default function Dashboard() {
                 {t.label}
               </a>
             ))}
+            <a href="/benchmarks">benchmarks</a>
             <a href="/history">history</a>
             {samples.length > 0 && (
               <a
@@ -353,296 +313,16 @@ export default function Dashboard() {
             </div>
           </div>
         ) : (
-          <>
-            <div className="run-card">
-              <div className="run-top">
-                <span className={`status-dot ${statusClass}`} />
-                <div className="run-id">
-                  <div className="run-name">
-                    {modelName}
-                    {data.stage && <span className="stage-badge">{data.stage}</span>}
-                  </div>
-                  <div className="run-chips">
-                    <span className="chip">{status}</span>
-                    {data.model_version && (
-                      <span className="chip chip-mono">{data.model_version}</span>
-                    )}
-                    {data.gpu && <span className="chip">{data.gpu}</span>}
-                    {data.git_sha && <span className="chip chip-mono">{data.git_sha}</span>}
-                    {data.dataset_fingerprint && (
-                      <span className="chip chip-mono">
-                        cache {data.dataset_fingerprint.slice(0, 8)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="run-step">
-                  <span className="lbl">step</span>
-                  <span className="n">{latestStep ?? 0}</span>
-                  <span className="of">/ {data.total_steps ?? "—"}</span>
-                </div>
-              </div>
-
-              {tokensPctNum != null && (
-                <div
-                  className="run-progress"
-                  title={`${tokensPct} of run tokens learned`}
-                >
-                  <div
-                    className="run-progress-fill"
-                    style={{ width: `${tokensPctNum}%` }}
-                  />
-                </div>
-              )}
-
-              <div className="run-stats">
-                <div className="cell">
-                  <div className="k">train loss</div>
-                  <div className="v">{nf(latest?.train_loss, 3)}</div>
-                  <div className="s">latest</div>
-                </div>
-                <div className="cell">
-                  <div className="k">val loss</div>
-                  <div className="v">{nf(latest?.val_loss, 3)}</div>
-                  <div className="s">latest</div>
-                </div>
-                <div className="cell">
-                  <div className="k">prose val</div>
-                  <div className="v">{nf(latest?.val_loss_prose, 3)}</div>
-                  <div className="s">prose retention</div>
-                </div>
-                <div className="cell">
-                  <div className="k">best val</div>
-                  <div className="v">{nf(data.best_val, 3)}</div>
-                  <div className="s">best checkpoint</div>
-                </div>
-                <div className="cell">
-                  <div className="k">learning rate</div>
-                  <div className="v">{sci(latest?.lr)}</div>
-                  <div className="s">current</div>
-                </div>
-                <div className="cell">
-                  <div className="k">grad norm</div>
-                  <div className="v">{nf(latest?.grad_norm, 3)}</div>
-                  <div className="s">
-                    {data.grad_clip != null
-                      ? `clipped @ ${data.grad_clip}`
-                      : "global L2 norm"}
-                  </div>
-                </div>
-                <div className="cell">
-                  <div className="k">throughput</div>
-                  <div className="v">{compact(latest?.tokens_per_sec)}</div>
-                  <div className="s">tokens / sec</div>
-                </div>
-                <div className="cell">
-                  <div className="k">tokens learned</div>
-                  <div className="v">{compact(tokensSeen)}</div>
-                  <div className="s">
-                    {tokensPct ? `${tokensPct} of run` : "seen so far"}
-                  </div>
-                </div>
-                <div className="cell">
-                  <div className="k">tokens remaining</div>
-                  <div className="v">{compact(tokensRemaining)}</div>
-                  <div className="s">
-                    {tokensTotal != null
-                      ? `of ${compact(tokensTotal)} planned`
-                      : "to end of run"}
-                  </div>
-                </div>
-                <div className="cell" title={gpuMemTooltip}>
-                  <div className="k">{gpuMemLabel}</div>
-                  <div className="v">{gpuMemValue}</div>
-                  <div className="s">{gpuMemSub}</div>
-                </div>
-                <div className="cell">
-                  <div className="k">params</div>
-                  <div className="v">
-                    {data.n_params ? (data.n_params / 1e6).toFixed(1) + "M" : "—"}
-                  </div>
-                  <div className="s">model size</div>
-                </div>
-              </div>
-            </div>
-
-            <div id="metrics" className="anchor" />
-            <div className="section-head">
-              <h2>Metrics</h2>
-              <span className="sub">
-                live values · hover a chart for the exact step
-              </span>
-            </div>
-
-            <div className="controls">
-              <div className="seg">
-                <button
-                  type="button"
-                  className={!logScale ? "active" : undefined}
-                  onClick={() => setLogScale(false)}
-                >
-                  linear
-                </button>
-                <button
-                  type="button"
-                  className={logScale ? "active" : undefined}
-                  onClick={() => setLogScale(true)}
-                >
-                  log
-                </button>
-              </div>
-              <label className="slider">
-                <span className="sl-label">smoothing</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="0.95"
-                  step="0.05"
-                  value={smoothing}
-                  onChange={(e) => setSmoothing(Number(e.target.value))}
-                />
-                <span className="sl-val">
-                  {smoothing > 0
-                    ? Math.round((smoothing / 0.95) * 100) + "%"
-                    : "off"}
-                </span>
-              </label>
-              <span className="steps-note">showing {history.length} steps</span>
-            </div>
-
-            <div className="charts-grid">
-              {chartDefs.map((def, idx) => (
-                <div
-                  key={def.id}
-                  className={
-                    "chart-card" +
-                    (chartDefs.length % 3 === 1 && idx === chartDefs.length - 1
-                      ? " chart-card--wide"
-                      : "")
-                  }
-                >
-                  <div className="chart-head">
-                    <div className="chart-title">{def.title}</div>
-                    <div className="chart-legend">
-                      {def.series.map((s) => {
-                        const ld = lastAndDelta(history.map((m) => s.get(m)));
-                        const diff =
-                          ld.last != null && ld.prev != null
-                            ? ld.last - ld.prev
-                            : null;
-                        return (
-                          <div className="lg" key={s.label}>
-                            <span className="sw" style={{ background: s.color }} />
-                            <span className="name">{s.label}</span>
-                            <span className="val">
-                              {ld.last != null ? s.fmt(ld.last) : "—"}
-                            </span>
-                            {diff != null && (
-                              <span className="delta">
-                                {diff >= 0 ? "▴" : "▾"}
-                                {s.fmt(Math.abs(diff))}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="chart-wrap">
-                    <UPlotChart
-                      labels={steps}
-                      series={def.series.map(
-                        (s): ChartSeries => ({
-                          label: s.label,
-                          data: history.map((m) => {
-                            const v = s.get(m);
-                            return v == null || Number.isNaN(v) ? null : v;
-                          }),
-                          color: s.color,
-                          points: s.points,
-                          fmt: s.fmt,
-                        })
-                      )}
-                      smoothing={smoothing}
-                      yLog={logScale && def.id !== "lr"}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {samples.length > 0 && (
-              <>
-                <div id="samples" className="anchor" />
-                <div className="section-head">
-                  <h2>Eval samples</h2>
-                  <span className="sub">
-                    Latest fixed prompts · repetition ratio shown per reply
-                  </span>
-                </div>
-                <div className="samples-grid">
-                  {samples.map((s, i) => (
-                    <div className="sample-card" key={i}>
-                      <div className="sample-head">
-                        <span className="sample-prompt">{s.prompt}</span>
-                        <span className="sample-rep">
-                          rep {(s.repetition ?? 0).toFixed(2)}
-                        </span>
-                      </div>
-                      <div className="sample-reply">{s.response || "—"}</div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-
-            <div id="steps" className="anchor" />
-            <div className="section-head">
-              <h2>Recent steps</h2>
-              <span className="sub">
-                Last {Math.min(50, history.length)} of {history.length} recorded
-                steps
-              </span>
-            </div>
-
-            <div className="log-card">
-              <div className="table-scroll">
-                <table className="log-table">
-                  <thead>
-                    <tr>
-                      <th>step</th>
-                      <th>train_loss</th>
-                      <th>val_loss</th>
-                      <th>prose</th>
-                      <th>lr</th>
-                      <th>grad_norm</th>
-                      <th>step_time</th>
-                      <th>tokens/s</th>
-                      <th>gpu_mem</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {history
-                      .slice(-50)
-                      .reverse()
-                      .map((m) => (
-                        <tr key={m.step}>
-                          <td>{m.step}</td>
-                          <td>{nf(m.train_loss, 3)}</td>
-                          <td>{nf(m.val_loss, 3)}</td>
-                          <td>{nf(m.val_loss_prose, 3)}</td>
-                          <td>{sci(m.lr)}</td>
-                          <td>{nf(m.grad_norm, 3)}</td>
-                          <td>{nf(m.step_time, 2)}</td>
-                          <td>{compact(m.tokens_per_sec)}</td>
-                          <td>{formatGpuMemCell(m)}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </>
+          <RunView
+            variant="live"
+            run={data}
+            latest={latest}
+            history={history}
+            smoothing={smoothing}
+            logScale={logScale}
+            onSmoothing={setSmoothing}
+            onLogScale={setLogScale}
+          />
         )}
       </main>
 

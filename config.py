@@ -143,16 +143,12 @@ def versioned_filenames(version: str = MODEL_VERSION) -> dict:
 def stage_filenames(version: str, stage: str) -> dict:
     """Versioned checkpoint names; pretrain stages stay separate from final SFT."""
     if stage == "sft":
-        return versioned_filenames(version)
-    if stage == "pretrain_cont":
+        prefix = f"Ticker_{version}"
+    elif stage == "pretrain_cont":
         prefix = f"Ticker_{version}_pretrain"
     else:
         prefix = f"Ticker_{version}_{stage}"
-    return {
-        "latest": f"{prefix}_latest.pt",
-        "best": f"{prefix}_best.pt",
-        "final": f"{prefix}_final.pt",
-    }
+    return {name: f"{prefix}_{name}.pt" for name in ("latest", "best", "final")}
 
 
 def model_config(
@@ -200,139 +196,138 @@ def build_stage_configs(
     sft_val = os.path.join(cache_root, "sft_val")
     cont_train = os.path.join(cache_root, "pretrain_cont_train")
     cont_val = os.path.join(cache_root, "pretrain_cont_val")
-    base = {
-        "model_name": model_name,
-        "model_version": version,
-        "batch_size": PRETRAIN_1024_BATCH_SIZE,
-        "grad_accum": GRAD_ACCUM,
-        "eval_batches": EVAL_BATCHES,
-        "grad_clip": GRAD_CLIP,
-        "weight_decay": WEIGHT_DECAY,
-        "seed": SEED,
-        "compile": bool(compile),
-        "use_doc_mask": USE_DOC_MASK,
-        "doc_boundary_id": DOC_BOUNDARY_ID,
-        "eval_samples": False,
-        "eval_samples_interval": 250,
-        "eval_samples_limit": EVAL_SAMPLES_LIMIT,
-        "eval_max_new_tokens": EVAL_MAX_NEW_TOKENS,
-        "eval_temperature": EVAL_TEMPERATURE,
-        "eval_top_k": EVAL_TOP_K,
-        "eval_top_p": EVAL_TOP_P,
-        "eval_min_p": EVAL_MIN_P,
-        "eval_repetition_penalty": EVAL_REPETITION_PENALTY,
-        "work_dir": work_dir,
-        "data_dir": data_dir,
-        "metrics_file": "metrics.json",
-        "tokenizer_version": TOKENIZER_VERSION,
-        "loss_mode": "all_tokens",
-        "checkpoint_version": CHECKPOINT_VERSION,
-        "optimizer": OPTIMIZER,
-        "muon_momentum": MUON_MOMENTUM,
-    }
+
+    def stage(stage_name: str, **overrides):
+        cfg = {
+            "model_name": model_name,
+            "model_version": version,
+            "stage": stage_name,
+            "model": model_config(max_seq=BLOCK_SIZE),
+            "batch_size": PRETRAIN_1024_BATCH_SIZE,
+            "grad_accum": GRAD_ACCUM,
+            "eval_batches": EVAL_BATCHES,
+            "grad_clip": GRAD_CLIP,
+            "weight_decay": WEIGHT_DECAY,
+            "seed": SEED,
+            "compile": bool(compile),
+            "use_doc_mask": USE_DOC_MASK,
+            "doc_boundary_id": DOC_BOUNDARY_ID,
+            "eval_samples": False,
+            "eval_samples_interval": 250,
+            "eval_samples_limit": EVAL_SAMPLES_LIMIT,
+            "eval_max_new_tokens": EVAL_MAX_NEW_TOKENS,
+            "eval_temperature": EVAL_TEMPERATURE,
+            "eval_top_k": EVAL_TOP_K,
+            "eval_top_p": EVAL_TOP_P,
+            "eval_min_p": EVAL_MIN_P,
+            "eval_repetition_penalty": EVAL_REPETITION_PENALTY,
+            "work_dir": work_dir,
+            "data_dir": data_dir,
+            "metrics_file": "metrics.json",
+            "tokenizer_version": TOKENIZER_VERSION,
+            "loss_mode": "all_tokens",
+            "checkpoint_version": CHECKPOINT_VERSION,
+            "optimizer": OPTIMIZER,
+            "muon_momentum": MUON_MOMENTUM,
+            "prose_replay_every": 0,
+        }
+        cfg.update(overrides)
+        files = stage_filenames(version, stage_name)
+        cfg.setdefault("latest_file", files["latest"])
+        cfg.setdefault("best_file", files["best"])
+        cfg.setdefault("final_file", files["final"])
+        return cfg
 
     p512_files = stage_filenames(version, "pretrain_512")
-    pretrain_512 = {
-        **base,
-        "stage": "pretrain_512",
-        "model": model_config(max_seq=512),
-        "batch_size": PRETRAIN_512_BATCH_SIZE,
-        "lr": PRETRAIN_512_LR,
-        "min_lr": PRETRAIN_512_MIN_LR,
-        "warmup_steps": PRETRAIN_512_WARMUP_STEPS,
-        "max_steps": PRETRAIN_512_STEPS,
-        "target_tokens": PRETRAIN_512_STEPS * T4_TOKENS_PER_STEP,
-        "eval_interval": EVAL_INTERVAL,
-        "save_interval": SAVE_INTERVAL,
-        "train_cache_dir": os.path.join(cache_root, "pretrain_train"),
-        "val_cache_dir": os.path.join(cache_root, "pretrain_val"),
-        "val_cache_dirs": {
+    pretrain_512 = stage(
+        "pretrain_512",
+        model=model_config(max_seq=512),
+        batch_size=PRETRAIN_512_BATCH_SIZE,
+        lr=PRETRAIN_512_LR,
+        min_lr=PRETRAIN_512_MIN_LR,
+        warmup_steps=PRETRAIN_512_WARMUP_STEPS,
+        max_steps=PRETRAIN_512_STEPS,
+        target_tokens=PRETRAIN_512_STEPS * T4_TOKENS_PER_STEP,
+        eval_interval=EVAL_INTERVAL,
+        save_interval=SAVE_INTERVAL,
+        train_cache_dir=os.path.join(cache_root, "pretrain_train"),
+        val_cache_dir=os.path.join(cache_root, "pretrain_val"),
+        val_cache_dirs={
             "prose": os.path.join(cache_root, "pretrain_val"),
             "chat": sft_val,
         },
-        "val_domain": "prose",
-        "latest_file": p512_files["latest"],
-        "best_file": p512_files["best"],
-        "final_file": p512_files["final"],
-        "muon_lr": PRETRAIN_512_MUON_LR,
-    }
+        val_domain="prose",
+        muon_lr=PRETRAIN_512_MUON_LR,
+    )
 
-    p1024_files = stage_filenames(version, "pretrain_1024")
-    pretrain_1024 = {
-        **pretrain_512,
-        "stage": "pretrain_1024",
-        "model": model_config(max_seq=BLOCK_SIZE),
-        "batch_size": PRETRAIN_1024_BATCH_SIZE,
-        "lr": PRETRAIN_1024_LR,
-        "min_lr": PRETRAIN_1024_MIN_LR,
-        "warmup_steps": PRETRAIN_1024_WARMUP_STEPS,
-        "muon_lr": PRETRAIN_1024_MUON_LR,
-        "max_steps": PRETRAIN_1024_STEPS,
-        "target_tokens": PRETRAIN_1024_STEPS * T4_TOKENS_PER_STEP,
-        "eval_samples": True,
-        "eval_samples_interval": 250,
-        "init_from": os.path.join(work_dir, p512_files["best"]),
-        "latest_file": p1024_files["latest"],
-        "best_file": p1024_files["best"],
-        "final_file": p1024_files["final"],
-    }
+    pretrain_1024 = stage(
+        "pretrain_1024",
+        model=model_config(max_seq=BLOCK_SIZE),
+        batch_size=PRETRAIN_1024_BATCH_SIZE,
+        lr=PRETRAIN_1024_LR,
+        min_lr=PRETRAIN_1024_MIN_LR,
+        warmup_steps=PRETRAIN_1024_WARMUP_STEPS,
+        muon_lr=PRETRAIN_1024_MUON_LR,
+        max_steps=PRETRAIN_1024_STEPS,
+        target_tokens=PRETRAIN_1024_STEPS * T4_TOKENS_PER_STEP,
+        eval_interval=EVAL_INTERVAL,
+        save_interval=SAVE_INTERVAL,
+        eval_samples=True,
+        eval_samples_interval=250,
+        train_cache_dir=os.path.join(cache_root, "pretrain_train"),
+        val_cache_dir=os.path.join(cache_root, "pretrain_val"),
+        val_cache_dirs={
+            "prose": os.path.join(cache_root, "pretrain_val"),
+            "chat": sft_val,
+        },
+        val_domain="prose",
+        init_from=os.path.join(work_dir, p512_files["best"]),
+    )
 
     pcont_files = stage_filenames(version, "pretrain_cont")
-    pretrain_cont = {
-        **pretrain_1024,
-        "stage": "pretrain_cont",
-        "lr": PRETRAIN_CONT_LR,
-        "min_lr": PRETRAIN_CONT_MIN_LR,
-        "warmup_steps": PRETRAIN_CONT_WARMUP_STEPS,
-        "muon_lr": PRETRAIN_CONT_MUON_LR,
-        "max_steps": PRETRAIN_CONT_STEPS,
-        "target_tokens": PRETRAIN_CONT_TOKENS,
-        "eval_interval": PRETRAIN_CONT_EVAL_INTERVAL,
-        "save_interval": PRETRAIN_CONT_SAVE_INTERVAL,
-        "eval_samples": False,
-        "train_cache_dir": cont_train,
-        "val_cache_dir": cont_val,
-        "val_cache_dirs": {
-            "prose": cont_val,
-            "chat": sft_val,
-        },
-        "val_domain": "prose",
-        "init_from": os.path.join(work_dir, PRETRAIN_INIT_FILE),
-        "latest_file": pcont_files["latest"],
-        "best_file": pcont_files["best"],
-        "final_file": pcont_files["final"],
-        "prose_replay_every": 0,
-    }
+    pretrain_cont = stage(
+        "pretrain_cont",
+        model=model_config(max_seq=BLOCK_SIZE),
+        batch_size=PRETRAIN_1024_BATCH_SIZE,
+        lr=PRETRAIN_CONT_LR,
+        min_lr=PRETRAIN_CONT_MIN_LR,
+        warmup_steps=PRETRAIN_CONT_WARMUP_STEPS,
+        muon_lr=PRETRAIN_CONT_MUON_LR,
+        max_steps=PRETRAIN_CONT_STEPS,
+        target_tokens=PRETRAIN_CONT_TOKENS,
+        eval_interval=PRETRAIN_CONT_EVAL_INTERVAL,
+        save_interval=PRETRAIN_CONT_SAVE_INTERVAL,
+        eval_samples=False,
+        train_cache_dir=cont_train,
+        val_cache_dir=cont_val,
+        val_cache_dirs={"prose": cont_val, "chat": sft_val},
+        val_domain="prose",
+        init_from=os.path.join(work_dir, PRETRAIN_INIT_FILE),
+        prose_replay_every=0,
+    )
 
-    sft_files = versioned_filenames(version)
-    sft = {
-        **pretrain_1024,
-        "stage": "sft",
-        "lr": SFT_LEARNING_RATE,
-        "min_lr": SFT_MIN_LR,
-        "warmup_steps": SFT_WARMUP_STEPS,
-        "muon_lr": SFT_MUON_LR,
-        "max_steps": SFT_MAX_STEPS,
-        "target_tokens": SFT_TARGET_TOKENS,
-        "eval_interval": SFT_EVAL_INTERVAL,
-        "save_interval": SFT_SAVE_INTERVAL,
-        "eval_samples": True,
-        "eval_samples_interval": 400,
-        "train_cache_dir": sft_train,
-        "val_cache_dir": sft_val,
-        "val_cache_dirs": {
-            "prose": cont_val,
-            "chat": sft_val,
-        },
-        "val_domain": "chat",
-        # Replay fresh pretraining prose so prose loss stays anchored during SFT.
-        "prose_replay_train_cache_dir": cont_train,
-        "prose_replay_val_cache_dir": cont_val,
-        "prose_replay_every": SFT_PROSE_REPLAY_EVERY,
-        "init_from": os.path.join(work_dir, pcont_files["best"]),
-        "latest_file": sft_files["latest"],
-        "best_file": sft_files["best"],
-        "final_file": sft_files["final"],
-        "loss_mode": SFT_LOSS_MODE,
-    }
+    sft = stage(
+        "sft",
+        model=model_config(max_seq=BLOCK_SIZE),
+        batch_size=PRETRAIN_1024_BATCH_SIZE,
+        lr=SFT_LEARNING_RATE,
+        min_lr=SFT_MIN_LR,
+        warmup_steps=SFT_WARMUP_STEPS,
+        muon_lr=SFT_MUON_LR,
+        max_steps=SFT_MAX_STEPS,
+        target_tokens=SFT_TARGET_TOKENS,
+        eval_interval=SFT_EVAL_INTERVAL,
+        save_interval=SFT_SAVE_INTERVAL,
+        eval_samples=True,
+        eval_samples_interval=400,
+        train_cache_dir=sft_train,
+        val_cache_dir=sft_val,
+        val_cache_dirs={"prose": cont_val, "chat": sft_val},
+        val_domain="chat",
+        prose_replay_train_cache_dir=cont_train,
+        prose_replay_val_cache_dir=cont_val,
+        prose_replay_every=SFT_PROSE_REPLAY_EVERY,
+        init_from=os.path.join(work_dir, pcont_files["best"]),
+        loss_mode=SFT_LOSS_MODE,
+    )
     return pretrain_512, pretrain_1024, pretrain_cont, sft

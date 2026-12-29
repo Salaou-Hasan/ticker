@@ -21,8 +21,9 @@ from collections import Counter
 
 import torch
 
+from chat_inference import load_model_weights
 from conversations import ASSISTANT_TOKEN, END_CONVERSATION, END_TURN, USER_TOKEN, encode_conversation, format_conversation
-from evaluation import build_prompt, repetition_ratio
+from evaluation import build_prompt, decode_safe_ids, repetition_ratio
 from model import GPT
 from tokenizer import ConversationalTokenizer
 
@@ -134,21 +135,7 @@ def seed_all(seed):
 
 
 def decode_safe(tok, ids):
-    try:
-        return tok.decode(ids)
-    except Exception:
-        parts = []
-        for tid in ids:
-            tid = int(tid)
-            name = tok.token_name(tid)
-            if name is not None:
-                parts.append(name)
-            else:
-                try:
-                    parts.append(tok.decode([tid]))
-                except Exception:
-                    parts.append(f"<|invalid_token_{tid}|>")
-        return "".join(parts)
+    return decode_safe_ids(tok, ids, invalid_fallback="<|invalid_token_{tid}|>")
 
 
 def alias_matches(text_lower, alias):
@@ -312,21 +299,7 @@ def score_response(prompt, text, gen_info):
 
 
 def load_model(path, mode):
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    ck = torch.load(path, map_location="cpu", weights_only=False)
-    state = {k.removeprefix("_orig_mod."): v for k, v in ck["model_state"].items()}
-    model = GPT(**ck["config"])
-    model.load_state_dict(state, strict=True)
-    model = model.to(device).eval()
-    if mode == "fp16" and device == "cuda":
-        model = model.to(torch.float16)
-    elif mode == "fp32_amp":
-        model = model.to(torch.float32)
-        if device == "cuda":
-            model.residual_dtype = torch.float16
-    else:
-        model = model.to(torch.float32)
-    return model, ck, device
+    return load_model_weights(path, dtype_mode=mode)
 
 
 @torch.no_grad()

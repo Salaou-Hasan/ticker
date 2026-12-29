@@ -8,12 +8,7 @@ import json
 import os
 import time
 
-STAGE_LABELS = {
-    "pretrain_512": "Pretrain 512",
-    "pretrain_1024": "Pretrain 1024",
-    "pretrain_cont": "Pretrain cont (1B)",
-    "sft": "SFT",
-}
+from telemetry import STAGE_LABELS, build_archive_run, write_json_atomic
 
 
 def _empty_archive():
@@ -33,68 +28,14 @@ def load_archive(path):
 
 
 def save_archive(path, archive):
-    path = os.fspath(path)
-    parent = os.path.dirname(os.path.abspath(path))
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    tmp = path + ".tmp"
-    data = json.dumps(archive, separators=(",", ":"), ensure_ascii=False)
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(data)
-    # Windows denies os.replace while another reader has the file open.
-    for _ in range(100):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            time.sleep(0.01)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(data)
-    try:
-        os.remove(tmp)
-    except OSError:
-        pass
+    write_json_atomic(path, archive, ensure_ascii=False)
 
 
 def build_run(meta, history, best_val, samples, latest=None, status="done", run_id=None, note=None):
-    meta = meta or {}
-    history = list(history or [])
-    latest = latest or (history[-1] if history else None)
-    step = latest.get("step") if latest else meta.get("step")
-    stage = meta.get("stage")
-    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    if run_id is None:
-        run_id = f"{stage or 'run'}-{step or 0}"
-    return {
-        "id": run_id,
-        "label": STAGE_LABELS.get(stage, stage or "Run"),
-        "note": note,
-        "source": "live_sync archive",
-        "archived_at": now,
-        "status": status,
-        "model": meta.get("model", "Ticker"),
-        "model_version": meta.get("model_version"),
-        "stage": stage,
-        "latest": latest,
-        "history": history,
-        "best_val": best_val,
-        "n_params": meta.get("n_params"),
-        "step": step,
-        "total_steps": meta.get("total_steps"),
-        "n_tokens": meta.get("n_tokens"),
-        "train_tokens": meta.get("train_tokens"),
-        "val_tokens": meta.get("val_tokens"),
-        "tokens_seen": latest.get("tokens_seen") if latest else None,
-        "tokens_total": meta.get("tokens_total"),
-        "tokens_remaining": latest.get("tokens_remaining") if latest else None,
-        "grad_clip": meta.get("grad_clip"),
-        "git_sha": meta.get("git_sha"),
-        "dataset_fingerprint": meta.get("dataset_fingerprint"),
-        "tokenizer_fingerprint": meta.get("tokenizer_fingerprint"),
-        "samples": samples,
-        "gpu": meta.get("gpu"),
-        "gpu_count": meta.get("gpu_count"),
-    }
+    return build_archive_run(
+        meta, history, best_val, samples,
+        latest=latest, status=status, run_id=run_id, note=note,
+    )
 
 
 def archive_run(path, meta, history, best_val, samples, latest=None, status="done", run_id=None, note=None):
