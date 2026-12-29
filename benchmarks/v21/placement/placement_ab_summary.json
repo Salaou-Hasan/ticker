@@ -1,0 +1,151 @@
+{
+  "version": 2,
+  "note": "Variant A = recorded V21 benchmark run (system prompt concatenated into first user turn, the trained format). none_true = system prompt verified absent from the tokenized prompt. separate_turn = system prompt as its own first user turn (closest emulation of a dedicated system role). A first invalid \"none\" attempt that silently kept the prompt via ChatSession re-application was discarded; see docs/system_prompt_audit.md.",
+  "A_trained_concat": {
+    "accuracy": 0.4,
+    "correct": 40,
+    "partial": 24,
+    "incorrect": 36,
+    "mean_score": 0.5417,
+    "domains": {
+      "general_knowledge": {
+        "accuracy": 0.6,
+        "mean_score": 0.65
+      },
+      "mathematics": {
+        "accuracy": 0.3,
+        "mean_score": 0.3
+      },
+      "logical_reasoning": {
+        "accuracy": 0.3,
+        "mean_score": 0.3
+      },
+      "reading_comprehension": {
+        "accuracy": 0.3,
+        "mean_score": 0.5
+      },
+      "instruction_following": {
+        "accuracy": 0.2,
+        "mean_score": 0.4583
+      },
+      "conversational_ability": {
+        "accuracy": 0.6,
+        "mean_score": 0.7
+      },
+      "coding_programming": {
+        "accuracy": 0.6,
+        "mean_score": 0.725
+      },
+      "scientific_reasoning": {
+        "accuracy": 0.5,
+        "mean_score": 0.5
+      },
+      "summarization": {
+        "accuracy": 0.1,
+        "mean_score": 0.7333
+      },
+      "uncertainty_hallucination": {
+        "accuracy": 0.5,
+        "mean_score": 0.55
+      }
+    }
+  },
+  "none_true": {
+    "accuracy": 0.39,
+    "correct": 39,
+    "partial": 24,
+    "incorrect": 37,
+    "mean_score": 0.5333,
+    "domains": {
+      "general_knowledge": {
+        "accuracy": 0.6,
+        "mean_score": 0.6
+      },
+      "mathematics": {
+        "accuracy": 0.3,
+        "mean_score": 0.3
+      },
+      "logical_reasoning": {
+        "accuracy": 0.4,
+        "mean_score": 0.4
+      },
+      "reading_comprehension": {
+        "accuracy": 0.4,
+        "mean_score": 0.6
+      },
+      "instruction_following": {
+        "accuracy": 0.2,
+        "mean_score": 0.4833
+      },
+      "conversational_ability": {
+        "accuracy": 0.5,
+        "mean_score": 0.65
+      },
+      "coding_programming": {
+        "accuracy": 0.6,
+        "mean_score": 0.725
+      },
+      "scientific_reasoning": {
+        "accuracy": 0.5,
+        "mean_score": 0.5
+      },
+      "summarization": {
+        "accuracy": 0.1,
+        "mean_score": 0.725
+      },
+      "uncertainty_hallucination": {
+        "accuracy": 0.3,
+        "mean_score": 0.35
+      }
+    }
+  },
+  "separate_turn": {
+    "accuracy": 0.37,
+    "correct": 37,
+    "partial": 26,
+    "incorrect": 37,
+    "mean_score": 0.5317,
+    "domains": {
+      "general_knowledge": {
+        "accuracy": 0.5,
+        "mean_score": 0.6
+      },
+      "mathematics": {
+        "accuracy": 0.3,
+        "mean_score": 0.3
+      },
+      "logical_reasoning": {
+        "accuracy": 0.2,
+        "mean_score": 0.2
+      },
+      "reading_comprehension": {
+        "accuracy": 0.3,
+        "mean_score": 0.5
+      },
+      "instruction_following": {
+        "accuracy": 0.3,
+        "mean_score": 0.5333
+      },
+      "conversational_ability": {
+        "accuracy": 0.5,
+        "mean_score": 0.725
+      },
+      "coding_programming": {
+        "accuracy": 0.6,
+        "mean_score": 0.725
+      },
+      "scientific_reasoning": {
+        "accuracy": 0.5,
+        "mean_score": 0.55
+      },
+      "summarization": {
+        "accuracy": 0.1,
+        "mean_score": 0.7333
+      },
+      "uncertainty_hallucination": {
+        "accuracy": 0.4,
+        "mean_score": 0.45
+      }
+    }
+  }
+}
