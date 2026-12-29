@@ -44,8 +44,10 @@ Live training metrics and eval samples are viewed in a Next.js dashboard.
 5. Download `best.pt` and `metrics.json` from the Output tab.
 6. Chat locally with streaming and multi-turn history:
    ```bash
-   CKPT=best.pt python serve_local.py
+   python serve_local.py Ticker_V21_best.pt
    ```
+   Optional flags: `--temperature 0.2`, `--max-new-tokens 384`, `--cpu`, `--system "..."`, `--no-system`.
+   Inside chat: `/reset`, `/system`, `/exit`.
 
 ### Resume after an interruption
 Attach a private Kaggle Dataset containing `best_pretrain.pt` and list it in

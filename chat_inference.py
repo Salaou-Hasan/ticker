@@ -66,8 +66,12 @@ def validate_messages(messages):
     return conv
 
 
-def build_prompt_text(messages, prompt, conv):
-    """Format a request or message list into prompt text ending in assistant turn."""
+def build_prompt_text(messages, prompt, conv, system_prompt=None):
+    """Format a request or message list into prompt text ending in assistant turn.
+
+    `system_prompt` only applies to conversational checkpoints. When None, the
+    canonical training prompt from conversations.SYSTEM_PROMPT is used.
+    """
     if conv:
         from evaluation import build_prompt
         if messages is not None:
@@ -77,7 +81,13 @@ def build_prompt_text(messages, prompt, conv):
             turns = parsed
         else:
             turns = [{"role": "user", "content": prompt}]
-        return build_prompt(apply_system_prompt(turns))
+        if system_prompt is None:
+            turns = apply_system_prompt(turns)
+        elif isinstance(system_prompt, str) and not system_prompt.strip():
+            turns = list(turns)  # explicit "no system prompt"
+        else:
+            turns = apply_system_prompt(turns, system_prompt=system_prompt)
+        return build_prompt(turns)
     if messages is not None:
         parsed = validate_messages(messages)
         lines = []
@@ -119,8 +129,8 @@ class ChatSession:
             return set()
         return {i for i in (self.end_turn_id, self.end_conv_id) if i is not None}
 
-    def encode_prompt(self, messages, prompt=""):
-        return build_prompt_text(messages, prompt, self.conv)
+    def encode_prompt(self, messages, prompt="", system_prompt=None):
+        return build_prompt_text(messages, prompt, self.conv, system_prompt=system_prompt)
 
     def _encode_ids(self, prompt_text):
         import torch

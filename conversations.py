@@ -14,21 +14,29 @@ SYSTEM_PROMPT = (
 )
 
 
-def apply_system_prompt(messages):
-    """Prepend the canonical system prompt to the first user turn, once.
+def apply_system_prompt(messages, system_prompt=SYSTEM_PROMPT):
+    """Prepend a system prompt to the first user turn, once.
 
     The chat template has no native system role, so the prompt is embedded at
     the start of the first user message. This helper is shared by SFT data
     preparation, the local chat runtime, and the benchmark runner.
+
+    By default it uses the canonical training SYSTEM_PROMPT. Pass a different
+    `system_prompt` only for explicit experimentation; evaluation/training should
+    use the default so prompt format matches what the model saw.
     """
+    if not isinstance(system_prompt, str) or not system_prompt.strip():
+        return [dict(m) for m in messages]
+
     out = []
     applied = False
-    prefix = SYSTEM_PROMPT + "\n\n"
+    prompt = system_prompt.strip()
+    prefix = prompt + "\n\n"
     for msg in messages:
         role = msg.get("role")
         content = (msg.get("content") or "").strip()
         if not applied and role == "user":
-            if not content.startswith(prefix.strip()):
+            if not content.startswith(prompt):
                 content = prefix + content
             applied = True
         out.append({"role": role, "content": content})
