@@ -27,3 +27,5 @@ dashboard/.env*.local
 chatbot-from-scratch-kaggle.log
 desktop-check.png
 mobile-*.png
+venv/
+logs/

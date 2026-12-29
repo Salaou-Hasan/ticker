@@ -107,6 +107,21 @@ The upstream URL is only used by the server-side `/api/metrics` proxy; it is not
 baked into the client bundle and is never shown on the dashboard.
 `/metrics` is public. `/generate` works only from localhost loopback and returns `403` through the tunnel.
 
+## Server deploy (git-based)
+
+On the server, `/home/ticker/ticker` is a clone of this repo. A user systemd timer
+polls `origin/master` every 2 minutes and runs `scripts/deploy_server.sh`. On a new
+commit it resets the worktree, keeps runtime data files (`dashboard/public/history.json`
+and the `benchmarks/` result artifacts), restarts `ticker-api`, `ticker-live-sync` and
+`ticker-watchdog`, and records the deployed commit in `~/.ticker-deployed`.
+
+To enable the timer once on the server:
+```bash
+cp scripts/ticker-deploy.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now ticker-deploy.timer
+```
+
 ## Tests & Build
 ```bash
 python -m pytest -v
