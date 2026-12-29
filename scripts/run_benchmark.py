@@ -25,12 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from benchmark_data import DOMAIN_NAMES  # noqa: E402
 from benchmarks import scoring  # noqa: E402
 from chat_inference import ChatSession  # noqa: E402
-
-SYSTEM_PROMPT = (
-    "You are Ticker, a helpful AI assistant. Answer the user's question clearly "
-    "and concisely. If you do not know the answer or do not have enough "
-    "information, say so."
-)
+from conversations import SYSTEM_PROMPT, apply_system_prompt  # noqa: E402
 TEMPERATURE = 0.1
 TOP_P = 1.0
 TOP_K = 0
@@ -86,11 +81,7 @@ def build_messages(item):
         messages = [dict(m) for m in item["messages"]]
     else:
         messages = [{"role": "user", "content": item["question"]}]
-    for msg in messages:
-        if msg.get("role") == "user":
-            msg["content"] = SYSTEM_PROMPT + "\n\n" + str(msg.get("content", ""))
-            break
-    return messages
+    return apply_system_prompt(messages)
 
 
 def generate_one(session, item, seed):

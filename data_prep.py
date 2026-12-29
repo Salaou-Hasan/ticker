@@ -10,7 +10,8 @@ import os
 import time
 
 import config as cfg
-from conversations import END_CONVERSATION, encode_conversations_batch
+import targeted_sft
+from conversations import END_CONVERSATION, SYSTEM_PROMPT, apply_system_prompt, encode_conversations_batch
 from data_cache import open_cache_writer
 
 
@@ -265,26 +266,63 @@ CURATED_SFT = [
     [{"role":"user","content":"Tell me a short joke."},{"role":"assistant","content":"Why did the math book look sad? Because it had too many problems."}],
 ]
 
+def _load_benchmark_references():
+    candidates = [
+        os.environ.get("TICKER_BENCHMARK_PATH", ""),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "benchmarks", "benchmark.jsonl"),
+        os.path.join("benchmarks", "benchmark.jsonl"),
+    ]
+    for path in candidates:
+        if path and os.path.exists(path):
+            return targeted_sft.build_benchmark_references(path)
+    return None
+
+
+def _targeted_budget(broad_tokens, targeted_sources, broad_share):
+    """Total targeted tokens needed so broad chat keeps its configured share."""
+    targeted_shares = sum(float(share) for _, share, _ in targeted_sources)
+    return broad_tokens * (targeted_shares / max(1e-9, float(broad_share)))
+
+
+def _targeted_repeat_count(unique_tokens, target_tokens, max_repeat):
+    """Repeat factor to reach a source's token target, clamped to [1, max_repeat]."""
+    if unique_tokens <= 0 or target_tokens <= 0:
+        return 0
+    reps = int(round(target_tokens / unique_tokens))
+    return max(1, min(int(max_repeat), reps))
+
+
 def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.VAL_FRACTION):
-    from datasets import load_dataset
     cache_cfg = {
-        "recipe": "sft_mix_v4",
+        "recipe": cfg.SFT_RECIPE,
         "val_fraction": val_fraction,
         "seed": seed,
         "max_conv_tokens": cfg.SFT_MAX_CONV_TOKENS,
         "curated_repeats": cfg.SFT_CURATED_REPEATS,
         "ultrachat_max_convs": cfg.ULTRACHAT_EXAMPLES,
         "ultrachat_token_budget": cfg.ULTRACHAT_TOKEN_BUDGET,
+        "targeted_sources": [list(x) for x in cfg.TARGETED_SFT_SOURCES],
+        "targeted_max_repeat": cfg.TARGETED_SFT_MAX_REPEAT,
+        "broad_chat_share": cfg.SFT_BROAD_CHAT_SHARE,
+        "system_prompt": SYSTEM_PROMPT,
+        "benchmark_hygiene": True,
     }
     tw, vw, reused = _open_pair(tok, train_dir, val_dir, "assistant_only", cache_cfg, "sft", "chat", True)
     if reused:
         print(f"reusing cached SFT shards: {len(tw.dataset)/1e6:.1f}M train + {len(vw.dataset)/1e6:.1f}M val tokens", flush=True)
         return
 
+    bench_refs = _load_benchmark_references()
+    if bench_refs is None:
+        raise RuntimeError(
+            "benchmark references not found; set TICKER_BENCHMARK_PATH or keep "
+            "benchmarks/benchmark.jsonl next to data_prep.py so SFT data is decontaminated"
+        )
     seen_conv = set()
     seen_single_prompt = set()
     curated_prompts = set()
-    stats = {"sources": {}, "train_tokens": 0, "val_tokens": 0, "dropped_long": 0, "duplicates": 0}
+    stats = {"sources": {}, "train_tokens": 0, "val_tokens": 0, "dropped_long": 0,
+             "duplicates": 0, "benchmark_filtered": 0}
 
     def _conv_key(conv):
         return "\n".join(f"{m['role']}:{_norm_text(m['content'])}" for m in conv)
@@ -296,6 +334,9 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
         keys = []
         vkeys = []
         for conv in buffer:
+            if bench_refs is not None and targeted_sft.contamination_reason(conv, bench_refs):
+                stats["benchmark_filtered"] += 1
+                continue
             key = _conv_key(conv)
             if key in seen_conv:
                 stats["duplicates"] += 1
@@ -312,7 +353,9 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
             vkeys.append(pkey)
         if not to_encode:
             return 0, 0
-        enc = list(encode_conversations_batch(to_encode, tok, "assistant_only", batch_size=128))
+        enc = list(encode_conversations_batch(
+            [apply_system_prompt(c) for c in to_encode], tok, "assistant_only", batch_size=128
+        ))
         added = 0
         added_toks = 0
         src = stats["sources"].setdefault(source, {"convs": 0, "tokens": 0})
@@ -339,7 +382,13 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
     # Hand-curated high-signal chat examples (greetings, identity, format, memory)
     # are repeated moderately and kept train-only (never leak into val).
     cleaned_curated = [c for c in (_clean_conversation(x, 2) for x in CURATED_SFT) if c]
-    enc_curated = list(encode_conversations_batch(cleaned_curated, tok, "assistant_only", batch_size=128))
+    if bench_refs is not None:
+        before_curated = len(cleaned_curated)
+        cleaned_curated = [c for c in cleaned_curated if not targeted_sft.contamination_reason(c, bench_refs)]
+        stats["benchmark_filtered"] += before_curated - len(cleaned_curated)
+    enc_curated = list(encode_conversations_batch(
+        [apply_system_prompt(c) for c in cleaned_curated], tok, "assistant_only", batch_size=128
+    ))
     repeats = int(cfg.SFT_CURATED_REPEATS)
     cur_src = stats["sources"].setdefault("curated", {"convs": 0, "tokens": 0})
     cur_added = 0
@@ -363,6 +412,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
 
     # --- OASST1: best tree paths + high-quality direct prompter->assistant pairs ---
     try:
+        from datasets import load_dataset
         ds = load_dataset("OpenAssistant/oasst1", split="train")
         by_id = {r["message_id"]: r for r in ds}
         children = {}
@@ -428,6 +478,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
 
     # --- Alpaca (instruction/input/output) ---
     try:
+        from datasets import load_dataset
         ds = load_dataset("tatsu-lab/alpaca", split="train")
         buf = []
         for r in ds:
@@ -454,6 +505,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
 
     # --- Dolly 15k (human-written) ---
     try:
+        from datasets import load_dataset
         ds = load_dataset("databricks/databricks-dolly-15k", split="train")
         buf = []
         for r in ds:
@@ -480,6 +532,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
 
     # --- UltraChat 200k: multi-turn, capped for balance ---
     try:
+        from datasets import load_dataset
         ds = load_dataset("HuggingFaceH4/ultrachat_200k", split="train_sft", streaming=True)
         buf = []
         ultra = stats["sources"].setdefault("ultrachat", {"convs": 0, "tokens": 0})
@@ -508,10 +561,87 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
     except Exception as e:
         print("ultrachat skipped:", e, flush=True)
 
+    # --- Targeted verified sources (sft_mix_v5) ---
+    broad_tokens = stats["train_tokens"] + stats["val_tokens"]
+    targeted_shares = sum(share for _, share, _ in cfg.TARGETED_SFT_SOURCES)
+    targeted_budget = _targeted_budget(broad_tokens, cfg.TARGETED_SFT_SOURCES, cfg.SFT_BROAD_CHAT_SHARE)
+    stats["broad_tokens"] = broad_tokens
+    stats["targeted_target_tokens"] = int(round(targeted_budget))
+    for category, share, limit in cfg.TARGETED_SFT_SOURCES:
+        tc0 = time.time()
+        kept = []
+        benchmark_filtered = 0
+        for conv, _meta in targeted_sft.iter_targeted(category, limit, seed=seed, with_meta=True):
+            if bench_refs is not None and targeted_sft.contamination_reason(conv, bench_refs):
+                stats["benchmark_filtered"] += 1
+                benchmark_filtered += 1
+                continue
+            cleaned = _clean_conversation(conv, min_assistant_chars=2)
+            if not cleaned:
+                continue
+            key = _conv_key(cleaned)
+            if key in seen_conv:
+                stats["duplicates"] += 1
+                continue
+            pkey = _norm_text(cleaned[0]["content"])
+            if len(cleaned) == 2:
+                if pkey in seen_single_prompt:
+                    stats["duplicates"] += 1
+                    continue
+                seen_single_prompt.add(pkey)
+            seen_conv.add(key)
+            kept.append((cleaned, pkey))
+        enc = list(encode_conversations_batch(
+            [apply_system_prompt(c) for c, _ in kept], tok, "assistant_only", batch_size=128
+        )) if kept else []
+        items = []
+        unique_tokens = 0
+        for (cleaned, pkey), (ids, mask) in zip(kept, enc):
+            L = len(ids)
+            if L < 16 or L > cfg.SFT_MAX_CONV_TOKENS:
+                stats["dropped_long"] += 1
+                continue
+            items.append((pkey, ids, mask, L))
+            unique_tokens += L
+        target_tokens = targeted_budget * (share / targeted_shares) if targeted_shares else 0.0
+        reps = _targeted_repeat_count(unique_tokens, target_tokens, cfg.TARGETED_SFT_MAX_REPEAT)
+        src = stats["sources"].setdefault(category, {"convs": 0, "tokens": 0})
+        src["unique_convs"] = len(items)
+        src["unique_tokens"] = unique_tokens
+        src["repeats"] = reps
+        src["target_share"] = share
+        src["benchmark_filtered"] = benchmark_filtered
+        for pkey, ids, mask, L in items:
+            is_val = _is_val_key("prompt:" + pkey, seed, val_fraction) and (pkey not in curated_prompts)
+            for _ in range(reps):
+                if is_val:
+                    vw.add(ids, mask)
+                    stats["val_tokens"] += L
+                else:
+                    tw.add(ids, mask)
+                    stats["train_tokens"] += L
+            src["convs"] += reps
+            src["tokens"] += L * reps
+        print(f"targeted {category}: {len(items)} unique, repeat x{reps}, "
+              f"{src['tokens']/1e6:.2f}M tokens, filtered {benchmark_filtered} ({time.time()-tc0:.1f}s)", flush=True)
+
+    total_tokens = max(1, stats["train_tokens"] + stats["val_tokens"])
+    shares_out = {}
+    for name, src in stats["sources"].items():
+        src["share"] = round(src["tokens"] / total_tokens, 6)
+        shares_out[name] = src["share"]
+    stats["total_tokens"] = stats["train_tokens"] + stats["val_tokens"]
+    stats["train_tokens_final"] = stats["train_tokens"]
+    stats["val_tokens_final"] = stats["val_tokens"]
+    stats["shares"] = shares_out
+    stats["benchmark_hygiene"] = bool(bench_refs is not None)
+    tw.extra_metadata = {"sft_stats": stats}
+    vw.extra_metadata = {"sft_stats": stats}
     train_ds = tw.finalize()
     val_ds = vw.finalize()
     stats["train_tokens_final"] = len(train_ds)
     stats["val_tokens_final"] = len(val_ds)
+    print("SFT source shares:", {k: round(v * 100, 2) for k, v in sorted(shares_out.items(), key=lambda kv: -kv[1])}, flush=True)
     print("SFT cache built:", stats, f"({time.time()-t0:.1f}s)", flush=True)
 
 def prepare_caches(

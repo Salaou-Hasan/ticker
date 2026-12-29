@@ -7,6 +7,33 @@ ASSISTANT_TOKEN = "<|assistant|>"
 END_TURN = "<|end_turn|>"
 END_CONVERSATION = "<|end_conversation|>"
 
+SYSTEM_PROMPT = (
+    "You are Ticker, a helpful AI assistant. Answer the user's question clearly "
+    "and concisely. If you do not know the answer or do not have enough "
+    "information, say so."
+)
+
+
+def apply_system_prompt(messages):
+    """Prepend the canonical system prompt to the first user turn, once.
+
+    The chat template has no native system role, so the prompt is embedded at
+    the start of the first user message. This helper is shared by SFT data
+    preparation, the local chat runtime, and the benchmark runner.
+    """
+    out = []
+    applied = False
+    prefix = SYSTEM_PROMPT + "\n\n"
+    for msg in messages:
+        role = msg.get("role")
+        content = (msg.get("content") or "").strip()
+        if not applied and role == "user":
+            if not content.startswith(prefix.strip()):
+                content = prefix + content
+            applied = True
+        out.append({"role": role, "content": content})
+    return out
+
 
 def format_conversation(messages: List[Dict[str, str]]) -> str:
     """Format messages into structured conversational text."""

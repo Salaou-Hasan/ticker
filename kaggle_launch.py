@@ -86,6 +86,13 @@ def seed_checkpoints(work_dir, model_version=None, ckpt_dir="", input_dir="/kagg
     model_version = model_version or cfg.MODEL_VERSION
     seeded = []
     versioned = cfg.versioned_filenames(model_version)
+    wanted = {
+        cfg.PRETRAIN_INIT_FILE,
+        getattr(cfg, "SFT_INIT_FILE", ""),
+        cfg.stage_filenames(model_version, "pretrain_cont")["latest"],
+        cfg.stage_filenames(model_version, "pretrain_cont")["best"],
+    }
+    wanted.discard("")
     for d in _attached_dirs(ckpt_dir, input_dir):
         try:
             files = sorted(os.listdir(d))
@@ -95,7 +102,7 @@ def seed_checkpoints(work_dir, model_version=None, ckpt_dir="", input_dir="/kagg
             src = os.path.join(d, fn)
             if not os.path.isfile(src) or not fn.endswith(".pt"):
                 continue
-            if fn.startswith(f"Ticker_{model_version}_") or fn == cfg.PRETRAIN_INIT_FILE:
+            if fn.startswith(f"Ticker_{model_version}_") or fn in wanted:
                 dst = os.path.join(work_dir, fn)
             elif fn == "best_pretrain.pt" and cfg.PRETRAIN_INIT_FILE not in files:
                 # Legacy V19 checkpoint dataset: mount under its versioned init name.
@@ -107,20 +114,24 @@ def seed_checkpoints(work_dir, model_version=None, ckpt_dir="", input_dir="/kagg
                 seeded.append(os.path.basename(dst))
     if seeded:
         print("seeded checkpoints:", seeded, flush=True)
-    has_v20_latest = os.path.exists(
-        os.path.join(work_dir, cfg.stage_filenames(model_version, "pretrain_cont")["latest"])
-    )
-    has_v19_init = os.path.exists(os.path.join(work_dir, cfg.PRETRAIN_INIT_FILE))
-    if not has_v20_latest and not has_v19_init:
-        raise RuntimeError(
-            f"Missing V19 warm-start checkpoint {cfg.PRETRAIN_INIT_FILE}; attach the ticker-pretrain-ckpt dataset "
-            "or place the V19 pretrain checkpoint in PREBUILT_CKPT_DIR."
-        )
-    print("init checkpoint checks:", {
-        "v19_init": has_v19_init,
-        "v20_pretrain_latest": has_v20_latest,
+    checks = {
+        "pretrain_init": os.path.exists(os.path.join(work_dir, cfg.PRETRAIN_INIT_FILE)),
+        "sft_init": os.path.exists(os.path.join(work_dir, getattr(cfg, "SFT_INIT_FILE", ""))),
+        "model_pretrain_latest": os.path.exists(
+            os.path.join(work_dir, cfg.stage_filenames(model_version, "pretrain_cont")["latest"])
+        ),
+        "model_pretrain_best": os.path.exists(
+            os.path.join(work_dir, cfg.stage_filenames(model_version, "pretrain_cont")["best"])
+        ),
         "final_targets": versioned,
-    }, flush=True)
+    }
+    if not (checks["sft_init"] or checks["model_pretrain_latest"] or checks["model_pretrain_best"] or checks["pretrain_init"]):
+        raise RuntimeError(
+            "Missing init checkpoint. Attach a dataset containing "
+            f"{getattr(cfg, 'SFT_INIT_FILE', cfg.PRETRAIN_INIT_FILE)} (preferred for SFT-only) "
+            f"or {cfg.PRETRAIN_INIT_FILE} / versioned pretrain checkpoints."
+        )
+    print("init checkpoint checks:", checks, flush=True)
 
 
 def run_stage(cfg_path, label, work_dir, n_gpu=None, python=None):

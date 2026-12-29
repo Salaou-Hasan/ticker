@@ -14,9 +14,11 @@ def pad_vocab_size(n: int, multiple: int = 64) -> int:
 
 
 # Versioning
-MODEL_VERSION = "V20"
+MODEL_VERSION = "V21"
 MODEL_NAME = f"Ticker_{MODEL_VERSION}"
+# Continuation pretrain warm-start (V20 path); SFT-only V21 run uses V20 pretrain best.
 PRETRAIN_INIT_FILE = "Ticker_V19_best_pretrain.pt"
+SFT_INIT_FILE = "Ticker_V20_pretrain_best.pt"
 
 # Tokenizer
 TOKENIZER_VERSION = "1.1.0"
@@ -86,10 +88,26 @@ MAX_STEPS = PRETRAIN_512_STEPS + PRETRAIN_1024_STEPS
 # Stage 2: Supervised fine-tuning (multi-turn chat, assistant_only loss)
 # Expanded data mix + 2x token budget vs V19, with prose replay to prevent
 # forgetting the prose ability learned during pretraining.
+SFT_RECIPE = "sft_mix_v5"
 ULTRACHAT_EXAMPLES = 250_000
-ULTRACHAT_TOKEN_BUDGET = 180_000_000
+ULTRACHAT_TOKEN_BUDGET = 30_000_000
 SFT_MAX_CONV_TOKENS = 1280
 SFT_CURATED_REPEATS = 200
+# Targeted verified SFT mix (sft_mix_v5): category, share of cache, unique generation cap.
+TARGETED_SFT_SOURCES = (
+    ("instruction_following", 0.15, 60_000),
+    ("coding_programming", 0.15, 50_000),
+    ("mathematics", 0.10, 40_000),
+    ("logical_reasoning", 0.08, 30_000),
+    ("scientific_reasoning", 0.08, 40_000),
+    ("general_knowledge", 0.04, 30_000),
+    ("summarization", 0.04, 10_000),
+    ("uncertainty_hallucination", 0.04, 15_000),
+    ("multi_turn_memory", 0.04, 12_000),
+    ("reading_comprehension", 0.02, 8_000),
+)
+SFT_BROAD_CHAT_SHARE = 0.26
+TARGETED_SFT_MAX_REPEAT = 8
 SFT_LEARNING_RATE = 1e-4
 SFT_MIN_LR = 1e-5
 SFT_WARMUP_STEPS = 100
@@ -327,7 +345,7 @@ def build_stage_configs(
         prose_replay_train_cache_dir=cont_train,
         prose_replay_val_cache_dir=cont_val,
         prose_replay_every=SFT_PROSE_REPLAY_EVERY,
-        init_from=os.path.join(work_dir, pcont_files["best"]),
+        init_from=os.path.join(work_dir, SFT_INIT_FILE),
         loss_mode=SFT_LOSS_MODE,
     )
     return pretrain_512, pretrain_1024, pretrain_cont, sft

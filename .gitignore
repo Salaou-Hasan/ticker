@@ -21,6 +21,7 @@ _latest_log.txt
 _v17_clean.txt
 _v17_log.txt
 eval_artifacts/
+data/targeted_sft/
 dashboard/production
 dashboard/.env*.local
 chatbot-from-scratch-kaggle.log

@@ -1,7 +1,9 @@
+import base64
 import copy
 import itertools
 import json
 import os
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOTEBOOK_OUTPUTS = ("kaggle_train.ipynb", os.path.join("kaggle_kernel", "kaggle_train.ipynb"))
@@ -18,6 +20,7 @@ REPO_MODULES = (
     "checkpoint_store.py",
     "data_plan.py",
     "eval_runner.py",
+    "targeted_sft.py",
     "data_prep.py",
     "kaggle_launch.py",
     "kaggle_trainer.py",
@@ -68,27 +71,31 @@ def build_notebook():
     }
 
 
-md("""# Ticker V20 — Continuation Pretrain + Expanded SFT (Kaggle GPU T4 x2)
+md(r"""# Ticker V21 - Targeted SFT Mix v5 (Kaggle GPU T4 x2, SFT-only)
 
-Continue training **Ticker**, a ~114M parameter GPT (`SwiGLU 2048`, `QK-Norm`,
-`GQA`, `RoPE` with document reset, padded vocab `50304`, fixed `BLOCK_SIZE=1024`),
-using a **two-stage pipeline**:
+Run **Ticker V21** SFT, a ~114M parameter GPT (SwiGLU 2048, QK-Norm,
+GQA, RoPE, padded vocab 50304, fixed BLOCK_SIZE=1024), starting from the
+V20 pretrain base.
 
-1. **Stage 1 — Continuation Pretrain** (`all_tokens`): warm-start from the V19
-   pretrain best checkpoint and stream **1B fresh** FineWeb-Edu prose tokens
-   (skipping the V19 slice), tokenized into sharded uint16 mmap caches with
-   `<|end_conversation|>` doc boundaries, pure PyTorch (no NumPy).
-2. **Stage 2 — SFT** (`assistant_only`, 2x V19 token budget): expanded,
-   deduplicated dialogues (curated + OASST1 + Alpaca + Dolly + UltraChat) mixed
-   with 10% prose replay, initialized from `Ticker_V20_pretrain_best.pt`.
-   Prose validation loss (`val_loss_prose`) is tracked alongside chat loss.
+**This run is SFT-only** (no 1B-token continuation pretrain). It loads
+Ticker_V20_pretrain_best.pt and trains Stage 2:
 
-Outputs are versioned as `Ticker_V20_latest.pt`, `Ticker_V20_best.pt`,
-`Ticker_V20_final.pt` (pretrain artifacts keep the `Ticker_V20_pretrain_*` prefix).
+1. **Stage 2 - SFT** (ssistant_only, 2x V19 token budget, recipe
+   sft_mix_v5): broad chat (curated + OASST1 + Alpaca + Dolly + UltraChat
+   capped at 30M tokens, 26% share) mixed with verified targeted supervision
+   (instruction following, coding, math, logic, science, general knowledge,
+   summarization, uncertainty, multi-turn memory, reading comprehension; 74%
+   share), benchmark-decontaminated, with 10% prose replay. The canonical system
+   prompt is prepended to the first user turn in training data, chat runtime,
+   and benchmark evaluation.
+   Prose validation loss (al_loss_prose) is tracked alongside chat loss.
 
-**Before running:** Settings → Accelerator → GPU T4 x2. Enable Internet.
-Attach the `ticker-pretrain-ckpt` dataset to seed the V19 checkpoint (or set
-`PREBUILT_CKPT_DIR`); optional `PREBUILT_CACHE_DIR` reuses pre-tokenized caches.""")
+Outputs are versioned as Ticker_V21_latest.pt, Ticker_V21_best.pt,
+Ticker_V21_final.pt plus Kaggle metrics.json / log.txt. **V20 checkpoints are not overwritten.**
+
+**Before running:** Settings -> Accelerator -> GPU T4 x2. Enable Internet.
+Attach a dataset containing Ticker_V20_pretrain_best.pt (or set
+PREBUILT_CKPT_DIR); optional PREBUILT_CACHE_DIR reuses pre-tokenized caches.""")
 
 code("""# Install dependencies not pre-installed on Kaggle
 !pip install -q tiktoken datasets
@@ -120,7 +127,7 @@ MODEL_VERSION = cfg.MODEL_VERSION
 DATA_DIR = os.path.join(WORK_DIR, "data")
 # Point to an attached Kaggle Dataset directory to reuse pre-tokenized uint16 shards.
 PREBUILT_CACHE_DIR = os.environ.get("PREBUILT_CACHE_DIR", "")
-# Optional attached checkpoint dataset to resume V20 stages / seed the V19 init.
+# Optional attached checkpoint dataset containing Ticker_V20_pretrain_best.pt (SFT init).
 PREBUILT_CKPT_DIR = os.environ.get("PREBUILT_CKPT_DIR", "")
 CACHE_ROOT = PREBUILT_CACHE_DIR if (PREBUILT_CACHE_DIR and os.path.exists(PREBUILT_CACHE_DIR)) else os.path.join(WORK_DIR, "token_cache")
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -150,20 +157,11 @@ if device == "cuda":
 stage_configs = prepare_stage_configs(
     WORK_DIR, CACHE_ROOT, model_name=MODEL_NAME, device=device, gpu_names=gpu_names, compile=COMPILE, run_id=RUN_ID
 )
-PRETRAIN_512_CONFIG = stage_configs["pretrain_512"]
-PRETRAIN_1024_CONFIG = stage_configs["pretrain_1024"]
-PRETRAIN_CONT_CONFIG = stage_configs["pretrain_cont"]
 SFT_CONFIG = stage_configs["sft"]
-print("stage configs:")
-for name, c, seq in [
-    ("pretrain_512", PRETRAIN_512_CONFIG, 512),
-    ("pretrain_1024", PRETRAIN_1024_CONFIG, 1024),
-    ("pretrain_cont", PRETRAIN_CONT_CONFIG, 1024),
-    ("sft", SFT_CONFIG, 1024),
-]:
-    print(name, "bs", c["batch_size"], "ga", c["grad_accum"], "seq", seq,
-          "tokens/step", c.get("tokens_per_step"), "max_steps", c["max_steps"],
-          "out", c["best_file"])""")
+print("SFT config:")
+print("sft", "bs", SFT_CONFIG["batch_size"], "ga", SFT_CONFIG["grad_accum"], "seq", 1024,
+      "tokens/step", SFT_CONFIG.get("tokens_per_step"), "max_steps", SFT_CONFIG["max_steps"],
+      "init", SFT_CONFIG.get("init_from"), "out", SFT_CONFIG["best_file"])""")
 
 code(r"""# Load canonical modules
 sys.path.insert(0, WORK_DIR)
@@ -172,24 +170,40 @@ from tokenizer import ConversationalTokenizer
 from data_cache import build_cache, build_text_cache
 from data_prep import prepare_caches""")
 
-code(r"""# ===================== STREAMING DATA PREP (PURE PYTORCH, PRE-TOKENIZED CACHES) =====================
-prepare_caches(
-    PRETRAIN_CONT_CONFIG["train_cache_dir"],
-    PRETRAIN_CONT_CONFIG["val_cache_dir"],
-    SFT_CONFIG["train_cache_dir"],
-    SFT_CONFIG["val_cache_dir"],
-    model_name=MODEL_NAME,
-    model_version=MODEL_VERSION,
-    seed=SEED,
-    val_fraction=VAL_FRACTION,
-)""")
+_BENCH_BYTES = open(os.path.join(ROOT, "benchmarks", "benchmark.jsonl"), "rb").read()
+_BENCH_B85 = base64.b85encode(zlib.compress(_BENCH_BYTES, 9)).decode("ascii")
+code(r"""# Write benchmark references so SFT cache construction decontaminates every source.
+import base64 as _b64
+import os as _os
+import zlib as _zlib
 
-code(r"""# ===================== SEED CHECKPOINTS + LAUNCH V20 TRAINING (DDP ON T4 x2) =====================
+_BENCH_B85 = "__BENCH_B85__"
+_os.makedirs("/kaggle/working/benchmarks", exist_ok=True)
+with open("/kaggle/working/benchmarks/benchmark.jsonl", "wb") as _f:
+    _f.write(_zlib.decompress(_b64.b85decode(_BENCH_B85)))
+""".replace("__BENCH_B85__", _BENCH_B85))
+
+code(r"""# ===================== STREAMING DATA PREP (PURE PYTORCH, PRE-TOKENIZED CACHES) =====================
+# SFT-only V21: build/reuse the SFT cache (+ prose replay val cache if needed).
+from tokenizer import ConversationalTokenizer
+from data_prep import prepare_sft_cache
+tok = ConversationalTokenizer()
+prepare_sft_cache(tok, SFT_CONFIG["train_cache_dir"], SFT_CONFIG["val_cache_dir"], seed=SEED, val_fraction=VAL_FRACTION)
+# Prose replay cache is required by SFT (one replay microbatch every N). Reuse if present.
+replay_train = SFT_CONFIG.get("prose_replay_train_cache_dir")
+replay_val = SFT_CONFIG.get("prose_replay_val_cache_dir")
+if replay_train and replay_val and (not os.path.exists(os.path.join(replay_train, "metadata.json")) or not os.path.exists(os.path.join(replay_val, "metadata.json"))):
+    from data_prep import prepare_pretrain_cont_cache
+    print("[data] building prose replay cache for SFT replay...", flush=True)
+    prepare_pretrain_cont_cache(tok, replay_train, replay_val, seed=SEED, val_fraction=VAL_FRACTION)
+print("[data] SFT caches ready", flush=True)""")
+
+code(r"""# ===================== SEED CHECKPOINTS + LAUNCH V21 SFT (DDP ON T4 x2) =====================
 from kaggle_launch import seed_checkpoints, run_stage
 
 seed_checkpoints(WORK_DIR, model_version=MODEL_VERSION, ckpt_dir=PREBUILT_CKPT_DIR)
-run_stage(os.path.join(WORK_DIR, "pretrain_cont_config.json"), "stage1c_pretrain_cont", WORK_DIR)
-run_stage(os.path.join(WORK_DIR, "sft_config.json"), "stage2_sft", WORK_DIR)""")
+# SFT-only V21 run: start from Ticker_V20_pretrain_best.pt (seeded above).
+run_stage(os.path.join(WORK_DIR, "sft_config.json"), "stage2_sft_v21_sft_mix_v5", WORK_DIR)""")
 
 code(r"""# ===================== SAMPLE GENERATION =====================
 from evaluation import generate_samples, avg_repetition
@@ -214,11 +228,11 @@ for s in samples:
 
 md("""## After training
 
-1. Download `Ticker_V20_best.pt`, `Ticker_V20_latest.pt`, `Ticker_V20_final.pt`
+1. Download `Ticker_V21_best.pt`, `Ticker_V21_latest.pt`, `Ticker_V21_final.pt`
    (and `metrics.json`) from the Output tab.
 2. Chat locally with streaming + multi-turn history:
    ```bash
-   CKPT=Ticker_V20_best.pt python serve_local.py
+   CKPT=Ticker_V21_best.pt python serve_local.py
    ```
 3. Serve metrics + streaming `/generate` locally with `python serve_api.py`, then
    run the Next.js dashboard (`cd dashboard && npm run dev`) and open
@@ -226,9 +240,10 @@ md("""## After training
 
 ## Notes
 - Pure PyTorch/CUDA (zero NumPy): batched fp16 Newton-Schulz Muon + fused AdamW, `fp16` + `GradScaler`, fused linear cross-entropy (cut-cross-entropy on Ampere+, Liger Triton on T4, chunked fallback otherwise), fp16 residual stream, `RMSNorm` with fp32 internal accumulation, QK-Norm, dropout=0, fused compile, and streaming pre-tokenized mmap caches.
-- Continuation pretrain skips the V19 FineWeb-Edu slice, streams 1.05B fresh tokens (2% val) through strict quality filters and exact dedupe, tokenizes in batches, and writes sharded uint16 caches. Fixed `BLOCK_SIZE=1024`.
-- SFT expands UltraChat to 180M tokens (2x V19 token budget overall), uses deduplicated source-balanced dialogues, and mixes one prose replay microbatch every 10 microbatches. `val_loss_prose` and `val_loss_chat` are both evaluated each interval.
-- Versioned checkpoints: `Ticker_V20_pretrain_latest/best/final.pt` for Stage 1c and `Ticker_V20_latest/best/final.pt` for Stage 2.
+- SFT-only V21: no continuation pretrain. The run warms from `Ticker_V20_pretrain_best.pt` and keeps fixed `BLOCK_SIZE=1024`.
+- SFT (`sft_mix_v5`, 2x V19 token budget overall) caps UltraChat at 30M tokens and mixes deduplicated broad chat with deterministic, verifier-checked targeted sources (74% of the mix), decontaminated against `benchmarks/benchmark.jsonl` by exact match and 5-gram overlap. It mixes one prose replay microbatch every 10 microbatches; `val_loss_prose` and `val_loss_chat` are both evaluated each interval.
+- The canonical system prompt is embedded in the first user turn for SFT training, local/API chat, and benchmark evaluation via the shared helper in `conversations.py`.
+- Versioned checkpoints: `Ticker_V21_latest/best/final.pt` for SFT (V20 pretrain/checkpoints remain untouched).
 - Training resumes cleanly from the versioned latest checkpoints; attach them as a Kaggle Dataset to resume across sessions.
 - Save `token_cache/` as a Kaggle Dataset and set `PREBUILT_CACHE_DIR` to skip re-tokenizing on restarts.""")
 

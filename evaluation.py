@@ -5,7 +5,7 @@ import random
 import subprocess
 import torch
 
-from conversations import USER_TOKEN, ASSISTANT_TOKEN, END_TURN, END_CONVERSATION
+from conversations import USER_TOKEN, ASSISTANT_TOKEN, END_TURN, END_CONVERSATION, apply_system_prompt
 
 
 EVAL_CONVERSATIONS = [
@@ -158,7 +158,7 @@ def generate_samples(
             if torch.cuda.is_available():
                 torch.cuda.manual_seed_all(s)
             random.seed(s)
-        prompt = build_prompt(conv)
+        prompt = build_prompt(apply_system_prompt(conv))
         ids = tokenizer.encode(prompt)
         idx = torch.tensor([ids], dtype=torch.long, device=device)
         with amp_ctx:

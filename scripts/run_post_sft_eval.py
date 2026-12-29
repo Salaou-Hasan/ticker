@@ -22,7 +22,7 @@ from collections import Counter
 import torch
 
 from chat_inference import load_model_weights
-from conversations import ASSISTANT_TOKEN, END_CONVERSATION, END_TURN, USER_TOKEN, encode_conversation, format_conversation
+from conversations import ASSISTANT_TOKEN, END_CONVERSATION, END_TURN, USER_TOKEN, apply_system_prompt, encode_conversation, format_conversation
 from evaluation import build_prompt, decode_safe_ids, repetition_ratio
 from model import GPT
 from tokenizer import ConversationalTokenizer
@@ -304,7 +304,7 @@ def load_model(path, mode):
 
 @torch.no_grad()
 def generate_one(model, tok, messages, cfg, prompt_id, device, max_seq):
-    prompt_text = build_prompt(messages)
+    prompt_text = build_prompt(apply_system_prompt(messages))
     prompt_ids = tok.encode(prompt_text)
     truncated = False
     ids = list(prompt_ids)
@@ -537,7 +537,7 @@ def diagnose_tokenizer_and_template(tok, eval_data):
     total_end_turns = 0
     example = None
     for p in eval_data["prompts"]:
-        msgs = p["messages"]
+        msgs = apply_system_prompt(p["messages"])
         full = msgs + [{"role": "assistant", "content": "A short test answer."}]
         prompt_text = build_prompt(msgs)
         prompt_ids = tok.encode(prompt_text)
@@ -686,7 +686,7 @@ def probe_token_mass(model, tok, eval_data, device, mode="fp16"):
     amp_ctx = torch.amp.autocast("cuda", dtype=torch.float16, enabled=(device == "cuda" and mode == "fp32_amp"))
     with torch.no_grad():
         for p in eval_data["prompts"]:
-            prompt_text = build_prompt(p["messages"])
+            prompt_text = build_prompt(apply_system_prompt(p["messages"]))
             ids = tok.encode(prompt_text)[-model.max_seq:]
             idx = torch.tensor([ids], dtype=torch.long, device=device)
             with amp_ctx:

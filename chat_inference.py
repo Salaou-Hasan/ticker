@@ -5,7 +5,7 @@ sampling, stop-token and decode rules live in one module.
 """
 import os
 
-from conversations import END_TURN, END_CONVERSATION
+from conversations import END_TURN, END_CONVERSATION, apply_system_prompt
 
 
 def resolve_checkpoint(path):
@@ -77,7 +77,7 @@ def build_prompt_text(messages, prompt, conv):
             turns = parsed
         else:
             turns = [{"role": "user", "content": prompt}]
-        return build_prompt(turns)
+        return build_prompt(apply_system_prompt(turns))
     if messages is not None:
         parsed = validate_messages(messages)
         lines = []
