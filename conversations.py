@@ -36,7 +36,10 @@ def apply_system_prompt(messages, system_prompt=SYSTEM_PROMPT):
         role = msg.get("role")
         content = (msg.get("content") or "").strip()
         if not applied and role == "user":
-            if not content.startswith(prompt):
+            # Only treat as already-applied when the canonical prefix is present.
+            if content == prompt or content.startswith(prefix):
+                pass
+            else:
                 content = prefix + content
             applied = True
         out.append({"role": role, "content": content})

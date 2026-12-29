@@ -172,6 +172,18 @@ class TokenDataset:
         return batches
 
 
+def _safe_cache_path(cache_dir, name):
+    if not isinstance(name, str) or not name:
+        raise ValueError("invalid shard name")
+    if os.path.isabs(name) or os.path.splitdrive(name)[0]:
+        raise ValueError(f"absolute shard path not allowed: {name!r}")
+    base = os.path.realpath(cache_dir)
+    full = os.path.realpath(os.path.join(base, name))
+    if os.path.commonpath([base, full]) != base:
+        raise ValueError(f"shard path escapes cache dir: {name!r}")
+    return full
+
+
 class CachedTokenDataset(TokenDataset):
     def __init__(self, cache_dir):
         self.cache_dir = cache_dir
@@ -188,7 +200,7 @@ class CachedTokenDataset(TokenDataset):
             token_file, mask_file = entry[0], entry[1]
             idx = len(self.shards)
             t = torch.from_file(
-                os.path.join(cache_dir, token_file),
+                _safe_cache_path(cache_dir, token_file),
                 shared=False,
                 size=self.shard_lengths[idx],
                 dtype=self.storage_dtype,
@@ -196,7 +208,7 @@ class CachedTokenDataset(TokenDataset):
             self.shards.append(t)
             if mask_file:
                 m = torch.from_file(
-                    os.path.join(cache_dir, mask_file),
+                    _safe_cache_path(cache_dir, mask_file),
                     shared=False,
                     size=self.shard_lengths[idx],
                     dtype=torch.uint8,

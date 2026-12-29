@@ -105,14 +105,14 @@ def main(argv=None):
             continue
 
         history.append({"role": "user", "content": user})
-        prompt_text = session.encode_prompt(history, system_prompt=system_prompt)
+        prompt_ids = session.prompt_ids(history, system_prompt=system_prompt)
 
         t0 = time.perf_counter()
         chunks = []
         try:
             if args.no_stream:
                 reply = session.generate_reply(
-                    prompt_text,
+                    prompt_ids=prompt_ids,
                     max_new_tokens=args.max_new_tokens,
                     temperature=args.temperature,
                     top_k=args.top_k,
@@ -125,7 +125,7 @@ def main(argv=None):
             else:
                 print("Ticker: ", end="", flush=True)
                 for piece in session.stream_text(
-                    prompt_text,
+                    prompt_ids=prompt_ids,
                     max_new_tokens=args.max_new_tokens,
                     temperature=args.temperature,
                     top_k=args.top_k,

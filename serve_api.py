@@ -43,6 +43,8 @@ BENCHMARK_QUESTIONS_FILE = os.path.join(BENCHMARK_DIR, "benchmark.jsonl")
 CKPT = _resolve_checkpoint(os.environ.get("CKPT", "best.pt"))
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
+# Optional token for non-public read endpoints when exposed via a tunnel.
+API_AUTH_TOKEN = os.environ.get("API_AUTH_TOKEN", "")
 
 _model = None
 _session = None
@@ -121,26 +123,44 @@ def _read_jsonl_file(path):
     return rows
 
 
-def _is_local_request(handler):
-    """Only allow /generate from loopback clients with a loopback Host header.
+def _is_authorized_request(handler):
+    """Optional bearer/query token for endpoints exposed through a tunnel."""
+    token = (API_AUTH_TOKEN or "").strip()
+    if not token:
+        return True
+    auth = (handler.headers.get("Authorization") or "").strip()
+    if auth == f"Bearer {token}":
+        return True
+    qs = parse_qs(urlparse(handler.path).query)
+    return (qs.get("token") or [None])[0] == token
 
-    Checking both the peer address and Host header keeps direct LAN clients out
-    (server binds 127.0.0.1 by default) and tunneled requests out (the tunnel
-    forwards a public Host header).
+
+def _is_local_request(handler):
+    """Only allow /generate from direct loopback clients.
+
+    The Host header is matched by hostname (port stripped) against an exact
+    allowlist, and common tunnel/proxy forwarding headers are rejected so a
+    public tunnel cannot reach the generation endpoint.
     """
-    host = (handler.headers.get("Host") or "").lower()
-    host_ok = (
-        host.startswith("localhost")
-        or host.startswith("127.0.0.1")
-        or host.startswith("[::1]")
-    )
+    host_header = (handler.headers.get("Host") or "").strip().lower()
+    # Strip port/brackets for exact hostname match.
+    if host_header.startswith("["):
+        host = host_header.split("]", 1)[0][1:]
+    else:
+        host = host_header.rsplit(":", 1)[0] if ":" in host_header else host_header
+    host_ok = host in ("localhost", "127.0.0.1", "::1")
     client = str(handler.client_address[0]).lower()
     client_ok = (
         client == "127.0.0.1"
         or client == "::1"
         or client.startswith("::ffff:127.")
     )
-    return host_ok and client_ok
+    # Reject requests that arrived via a reverse tunnel/proxy.
+    forwarded = any(
+        handler.headers.get(h)
+        for h in ("Cf-Ray", "CF-Connecting-IP", "X-Forwarded-For", "Forwarded", "X-Real-Ip")
+    )
+    return host_ok and client_ok and not forwarded
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -218,6 +238,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     payload["partial"] = True
             self._send_json(200, payload, extra_headers={"Cache-Control": "no-store"})
         elif path in ("/history", "/history/", "/history.json"):
+            if not _is_authorized_request(self):
+                self._send_json(401, {"error": "unauthorized"}, extra_headers={"Cache-Control": "no-store"})
+                return
             try:
                 payload = _read_json_file(HISTORY_FILE)
             except Exception:
@@ -247,15 +270,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 payload["runs"] = runs
             self._send_json(200, payload, extra_headers={"Cache-Control": "no-store"})
         elif path in ("/benchmarks", "/benchmarks/", "/benchmarks.json"):
+            qs = parse_qs(urlparse(self.path).query)
+            want_results = (qs.get("results") or [""])[0].lower() in ("1", "true", "yes")
+            want_questions = (qs.get("questions") or [""])[0].lower() in ("1", "true", "yes")
+            if (want_results or want_questions) and not _is_authorized_request(self):
+                self._send_json(401, {"error": "unauthorized"}, extra_headers={"Cache-Control": "no-store"})
+                return
             try:
                 payload = _read_json_file(BENCHMARK_FILE)
             except Exception:
                 payload = None
             if not isinstance(payload, dict):
                 payload = {"available": False, "generated_at": None}
-            qs = parse_qs(urlparse(self.path).query)
-            want_results = (qs.get("results") or [""])[0].lower() in ("1", "true", "yes")
-            want_questions = (qs.get("questions") or [""])[0].lower() in ("1", "true", "yes")
             try:
                 if want_results:
                     payload = {
@@ -316,7 +342,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             min_p = min(1.0, max(0.0, float(req.get("min_p", 0.05))))
             rep_pen = max(1.0, float(req.get("repetition_penalty", 1.1)))
             stream = bool(req.get("stream", False))
-            prompt_text = _session.encode_prompt(messages, prompt)
+            prompt_ids = _session.prompt_ids(messages, prompt)
         except (ValueError, TypeError, json.JSONDecodeError) as e:
             self._send_json(400, {"error": f"invalid request: {e}"})
             return
@@ -345,13 +371,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.wfile.write(f"data: {json.dumps({'token': piece})}\n\n".encode())
                     self.wfile.flush()
 
-                for piece in _session.stream_text(prompt_text, **sampling):
+                for piece in _session.stream_text(prompt_ids=prompt_ids, **sampling):
                     send_piece(piece)
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
                 return
 
-            response = _session.generate_reply(prompt_text, **sampling)
+            response = _session.generate_reply(prompt_ids=prompt_ids, **sampling)
         except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
             self.close_connection = True
             return
@@ -367,7 +393,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class ApiServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
-    request_queue_size = 128
+    request_queue_size = 64
+    max_concurrent_requests = int(os.environ.get("API_MAX_CONCURRENT", "32"))
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._slots = threading.BoundedSemaphore(self.max_concurrent_requests)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            try:
+                request.close()
+            except Exception:
+                pass
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 if __name__ == "__main__":

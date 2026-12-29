@@ -465,7 +465,7 @@ def diagnose_checkpoint_files():
         fp = pathlib.Path(path)
         entry = {"path": path, "exists": fp.exists(), "size_bytes": fp.stat().st_size if fp.exists() else None}
         if fp.exists() and fp.stat().st_size > 0:
-            ck = torch.load(path, map_location="cpu", weights_only=False)
+            ck = torch.load(path, map_location="cpu", weights_only=True)
             entry["metadata"] = {k: v for k, v in ck.items() if k not in ("model_state", "optimizer_state", "history")}
             entry["n_state_keys"] = len(ck.get("model_state", {}))
             entry["has_optimizer_state"] = "optimizer_state" in ck
@@ -484,8 +484,8 @@ def diagnose_checkpoint_files():
             entry["checkpoint_sha256"] = h.hexdigest()[:16]
         out[name] = entry
     # Weight delta between SFT and pre-SFT.
-    a = torch.load(CKPT_PATHS["sft"], map_location="cpu", weights_only=False)["model_state"]
-    b = torch.load(CKPT_PATHS["pretrain"], map_location="cpu", weights_only=False)["model_state"]
+    a = torch.load(CKPT_PATHS["sft"], map_location="cpu", weights_only=True)["model_state"]
+    b = torch.load(CKPT_PATHS["pretrain"], map_location="cpu", weights_only=True)["model_state"]
     sq_a = sq_b = sq_d = 0.0
     max_d = 0.0
     changed = 0

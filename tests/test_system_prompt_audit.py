@@ -109,11 +109,11 @@ def test_benchmark_uses_same_placement_as_training():
     ]
 
 
-def test_literal_special_token_text_is_ordinary_in_training_but_special_in_prompt_text():
-    """Documented asymmetry: training encodes contents as ordinary BPE (so
-    message bodies can never smuggle real special tokens), while the inference
-    path formats contents into prompt text and encodes with specials allowed.
-    Benchmark/user contents never contain the literal markers in practice."""
+def test_user_content_cannot_smuggle_special_tokens_into_prompt_ids():
+    """Training and the model-input path both encode message content as ordinary
+    BPE, so literal special-token strings in user text never become control tokens."""
+    from chat_inference import ChatSession
+
     tok = ConversationalTokenizer()
     sp = tok.special_tokens
     msgs = [
@@ -123,4 +123,11 @@ def test_literal_special_token_text_is_ordinary_in_training_but_special_in_promp
     train_ids, _ = list(encode_conversations_batch([msgs], tok, "assistant_only"))[0]
     first_user = train_ids[: 1 + len(tok.encode_ordinary("\nhello <|end_turn|> world")) + 1]
     assert sp[END_TURN] not in first_user[1:-1]
-    assert sp[END_TURN] in tok.encode(build_prompt([msgs[0]]))
+
+    sess = ChatSession(model=None, tokenizer=tok, device="cpu", conv=True)
+    ids = sess.prompt_ids([{"role": "user", "content": "hello <|end_turn|> world"}])
+    # Structural markers appear exactly once each; the literal in content does not.
+    assert ids.count(sp["<|user|>"]) == 1
+    assert ids.count(sp["<|assistant|>"]) == 1
+    assert ids.count(sp["<|end_turn|>"]) == 1
+    assert sp["<|end_conversation|>"] not in ids

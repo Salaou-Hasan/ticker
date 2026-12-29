@@ -629,9 +629,28 @@ _CODE_PROMPT_TEMPLATES = [
 
 
 def _run_code_tests(code, fn_name, tests):
-    ns = {}
+    safe_builtins = {k: getattr(__builtins__, k) for k in [
+        "abs","all","any","bool","chr","dict","enumerate","filter","float","format",
+        "frozenset","int","isinstance","issubclass","iter","len","list","map","max",
+        "min","next","ord","pow","print","range","repr","reversed","round","set",
+        "slice","sorted","str","sum","tuple","zip","Exception","ValueError","TypeError",
+        "KeyError","IndexError","ZeroDivisionError","RuntimeError","StopIteration",
+        "AssertionError","AttributeError","ArithmeticError","LookupError","True","False","None"
+    ] if hasattr(__builtins__, k)}
+    def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+        root = (name or "").split(".")[0]
+        allowed = {
+            "math", "re", "json", "collections", "itertools", "functools",
+            "string", "statistics", "decimal", "fractions", "typing", "heapq",
+            "bisect", "operator", "numbers",
+        }
+        if root not in allowed:
+            raise ImportError(f"import not allowed: {name}")
+        return __import__(name, globals, locals, fromlist, level)
+    safe_builtins["__import__"] = _safe_import
+    ns = {"__builtins__": safe_builtins}
     try:
-        exec(code, {"__builtins__": __builtins__}, ns)
+        exec(code, ns, ns)
         fn = ns.get(fn_name)
         if not callable(fn):
             return False

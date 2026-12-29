@@ -28,7 +28,7 @@ def load_model_weights(path, device=None, dtype_mode="auto"):
 
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
-    ck = torch.load(path, map_location="cpu", weights_only=False)
+    ck = torch.load(path, map_location="cpu", weights_only=True)
     state = {k.removeprefix("_orig_mod."): v for k, v in ck["model_state"].items()}
     model = GPT(**ck["config"])
     model.load_state_dict(state)
@@ -132,26 +132,82 @@ class ChatSession:
     def encode_prompt(self, messages, prompt="", system_prompt=None):
         return build_prompt_text(messages, prompt, self.conv, system_prompt=system_prompt)
 
-    def _encode_ids(self, prompt_text):
+    def prompt_ids(self, messages=None, prompt="", system_prompt=None):
+        """Build prompt token IDs. For conv models, user text is encoded as ordinary bytes
+        so special-token strings inside messages cannot become control tokens."""
+        if not self.conv:
+            text = self.encode_prompt(messages, prompt, system_prompt=system_prompt)
+            return self.tokenizer.encode(text)
+
+        if messages is not None:
+            parsed = validate_messages(messages)
+            if not parsed or parsed[-1]["role"] != "user":
+                raise ValueError("messages must end with a user turn")
+            turns = parsed
+        else:
+            turns = [{"role": "user", "content": prompt}]
+        if system_prompt is None:
+            turns = apply_system_prompt(turns)
+        elif isinstance(system_prompt, str) and not system_prompt.strip():
+            turns = list(turns)
+        else:
+            turns = apply_system_prompt(turns, system_prompt=system_prompt)
+
+        st = self.tokenizer.special_tokens
+        user_id = st["<|user|>"]
+        asst_id = st["<|assistant|>"]
+        end_turn_id = st["<|end_turn|>"]
+        sep_ids = self.tokenizer.encode_ordinary("\n\n")
+
+        ids = []
+        for i, m in enumerate(turns):
+            role = m["role"]
+            content = (m.get("content") or "").strip()
+            if i > 0:
+                ids.extend(sep_ids)
+            if role == "user":
+                ids.append(user_id)
+                ids.extend(self.tokenizer.encode_ordinary("\n" + content))
+                ids.append(end_turn_id)
+            else:
+                ids.append(asst_id)
+                ids.extend(self.tokenizer.encode_ordinary("\n" + content))
+                ids.append(end_turn_id)
+        ids.extend(sep_ids)
+        ids.append(asst_id)
+        ids.extend(self.tokenizer.encode_ordinary("\n"))
+        return ids
+
+    def _encode_ids(self, prompt_text=None, prompt_ids=None):
         import torch
-        ids = self.tokenizer.encode(prompt_text)
+        if prompt_ids is None:
+            if prompt_text is None:
+                raise ValueError("prompt_text or prompt_ids required")
+            if self.conv:
+                # Safety: do not allow user-supplied text to smuggle special tokens.
+                ids = self.tokenizer.encode_ordinary(prompt_text)
+            else:
+                ids = self.tokenizer.encode(prompt_text)
+        else:
+            ids = list(prompt_ids)
         idx = torch.tensor([ids], dtype=torch.long, device=self.device)
         return ids, idx
 
     def stream_text(
         self,
-        prompt_text,
+        prompt_text=None,
         max_new_tokens=128,
         temperature=0.8,
         top_k=50,
         top_p=0.95,
         min_p=0.05,
         repetition_penalty=1.1,
+        prompt_ids=None,
     ):
         """Yield decoded text pieces for a prompt without splitting UTF-8 characters."""
         from tokenizer import StreamingDecoder
 
-        _, idx = self._encode_ids(prompt_text)
+        _, idx = self._encode_ids(prompt_text=prompt_text, prompt_ids=prompt_ids)
         decoder = StreamingDecoder(self.tokenizer)
         for tok_t in self.model.generate_stream(
             idx,
@@ -173,16 +229,17 @@ class ChatSession:
 
     def generate_reply(
         self,
-        prompt_text,
+        prompt_text=None,
         max_new_tokens=128,
         temperature=0.8,
         top_k=50,
         top_p=0.95,
         min_p=0.05,
         repetition_penalty=1.1,
+        prompt_ids=None,
     ):
         """Generate a complete reply text for a prompt."""
-        ids, idx = self._encode_ids(prompt_text)
+        ids, idx = self._encode_ids(prompt_text=prompt_text, prompt_ids=prompt_ids)
         out = self.model.generate(
             idx,
             max_new_tokens=max_new_tokens,

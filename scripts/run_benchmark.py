@@ -86,8 +86,7 @@ def build_messages(item):
 
 def generate_one(session, item, seed):
     messages = build_messages(item)
-    prompt_text = session.encode_prompt(messages)
-    ids = session.tokenizer.encode(prompt_text)
+    ids = session.prompt_ids(messages)
     max_seq = session.model.max_seq
     prompt_truncated = len(ids) > max_seq
     available = max(0, max_seq - min(len(ids), max_seq))
@@ -645,8 +644,11 @@ def write_artifacts(out_dir, questions, rows, summary):
 
 
 def upload_artifacts(files, host, remote_dir):
+    import re, shlex
+    if not re.fullmatch(r"[A-Za-z0-9_./~:-]+", remote_dir or ""):
+        raise ValueError(f"unsafe remote_dir: {remote_dir!r}")
     subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", host, f"mkdir -p {remote_dir}"],
+        ["ssh", "-o", "BatchMode=yes", host, f"mkdir -p -- {shlex.quote(remote_dir)}"],
         check=True,
     )
     subprocess.run(
@@ -688,7 +690,7 @@ def main():
         raise SystemExit("CUDA is not available; this benchmark is intended to run on the RTX GPU")
 
     print("loading checkpoint metadata...", flush=True)
-    ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    ck = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     ck_meta = {
         k: v for k, v in ck.items()
         if k not in ("model_state", "optimizer_state", "history")

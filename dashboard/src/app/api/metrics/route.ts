@@ -21,10 +21,14 @@ function cachePut(key: string, body: string) {
 
 async function fetchUpstream(url: URL): Promise<{ status: number; body: string }> {
   let lastError: unknown;
+  const token = (process.env.API_AUTH_TOKEN || process.env.METRICS_API_TOKEN || "").trim();
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     try {
+      const headers: Record<string, string> = { "Accept": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
       const res = await fetch(url, {
         cache: "no-store",
+        headers,
         signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
       });
       const body = await res.text();
@@ -50,14 +54,18 @@ export async function GET(request: Request) {
   }
 
   const requestUrl = new URL(request.url);
-  for (const [key, value] of requestUrl.searchParams) {
-    upstream.searchParams.set(key, value);
+  for (const key of ["since"]) {
+    const value = requestUrl.searchParams.get(key);
+    if (value !== null) upstream.searchParams.set(key, value);
   }
   const cacheKey = upstream.toString();
 
   try {
     const { status, body } = await fetchUpstream(upstream);
-    if (status === 200) cachePut(cacheKey, body);
+    if (status === 200) {
+      JSON.parse(body);
+      cachePut(cacheKey, body);
+    }
     return new Response(body, {
       status,
       headers: {

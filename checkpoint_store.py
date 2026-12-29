@@ -65,11 +65,22 @@ def stripped_state(ck):
     return {k.removeprefix("_orig_mod."): v for k, v in ck["model_state"].items()}
 
 
+def safe_torch_load(path, map_location="cpu"):
+    """Load a checkpoint without arbitrary pickle code execution."""
+    try:
+        return torch.load(path, map_location=map_location, weights_only=True)
+    except TypeError:
+        # Very old PyTorch without weights_only support: refuse unsafe load.
+        raise RuntimeError(
+            "PyTorch does not support weights_only=True; upgrade PyTorch to load checkpoints safely."
+        )
+
+
 def load_resume(path, model_cfg, stage, tokenizer_version, loss_mode):
     """Return (checkpoint, status) where status is missing/incompatible/ok."""
     if not os.path.exists(path):
         return None, "missing"
-    ck = torch.load(path, map_location="cpu", weights_only=False)
+    ck = safe_torch_load(path, map_location="cpu")
     compatible = (
         ck.get("config") == model_cfg
         and ck.get("stage", stage) == stage
@@ -82,7 +93,7 @@ def load_resume(path, model_cfg, stage, tokenizer_version, loss_mode):
 
 
 def load_init_weights(path):
-    ck = torch.load(path, map_location="cpu", weights_only=False)
+    ck = safe_torch_load(path, map_location="cpu")
     return stripped_state(ck)
 
 

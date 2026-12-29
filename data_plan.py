@@ -1,6 +1,6 @@
 """Data plan for the trainer: datasets, validation batches, samplers and replay."""
+import json
 import os
-import pickle
 import queue
 import threading
 
@@ -94,11 +94,19 @@ def load_dataset_pair(CFG, data_dir):
         return train_ds, val_ds, dataset_tokens, train_ds.fingerprint
 
     dtype = "uint32"
-    meta_path = os.path.join(data_dir, "meta.pkl")
     dataset_tokens = None
-    if os.path.exists(meta_path):
-        with open(meta_path, "rb") as f:
-            meta = pickle.load(f)
+    meta_json = os.path.join(data_dir, "meta.json")
+    meta_pkl = os.path.join(data_dir, "meta.pkl")
+    meta = None
+    if os.path.exists(meta_json):
+        with open(meta_json, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+    elif os.path.exists(meta_pkl):
+        raise RuntimeError(
+            f"Refusing to load legacy pickle metadata at {meta_pkl}. "
+            "Convert cache metadata to JSON (meta.json) before loading."
+        )
+    if isinstance(meta, dict):
         dataset_tokens = int(meta["n_tokens"]) if "n_tokens" in meta else None
         if meta.get("dtype"):
             dtype = str(meta["dtype"])

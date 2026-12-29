@@ -42,8 +42,12 @@ async function fetchUpstream(
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
+      const token = (process.env.API_AUTH_TOKEN || process.env.METRICS_API_TOKEN || "").trim();
+      const headers: Record<string, string> = { "Accept": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
       const res = await fetch(url, {
         cache: "no-store",
+        headers,
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -71,8 +75,9 @@ export async function GET(request: Request) {
   }
 
   const requestUrl = new URL(request.url);
-  for (const [key, value] of requestUrl.searchParams) {
-    upstream.searchParams.set(key, value);
+  for (const key of ['run', 'summary']) {
+    const value = requestUrl.searchParams.get(key);
+    if (value !== null) upstream.searchParams.set(key, value);
   }
   const cacheKey = upstream.toString();
   const heavy = upstream.searchParams.has("run");

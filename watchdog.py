@@ -20,6 +20,7 @@ API_HOST = os.environ.get("WATCHDOG_API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 API_UNIT = os.environ.get("WATCHDOG_API_UNIT", "ticker-api.service")
 SYNC_UNIT = os.environ.get("WATCHDOG_SYNC_UNIT", "ticker-live-sync.service")
+ALLOWED_UNITS = {"ticker-api.service", "ticker-live-sync.service"}
 METRICS_FILE = os.environ.get("LIVE_METRICS_FILE", os.path.join(ROOT, "metrics.json"))
 
 
@@ -28,6 +29,10 @@ def log(msg):
 
 
 def systemctl(*args):
+    for a in args:
+        if isinstance(a, str) and a.endswith(".service") and a not in ALLOWED_UNITS:
+            log(f"refusing unexpected unit: {a}")
+            return None
     try:
         return subprocess.run(
             ["systemctl", "--user", *args],

@@ -95,7 +95,8 @@ def prepare_pretrain_cont_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_frac
     last_report = 0
     raw_seen = 0
     try:
-        ds = load_dataset("HuggingFaceFW/fineweb-edu", name="sample-10BT", split="train", streaming=True)
+        fineweb_revision = os.environ.get("FINEWEB_REVISION") or None
+        ds = load_dataset("HuggingFaceFW/fineweb-edu", name="sample-10BT", split="train", streaming=True, revision=fineweb_revision)
         batch = []
         for r in ds:
             raw_seen += 1
@@ -137,6 +138,11 @@ def prepare_pretrain_cont_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_frac
         if batch and (stats["train_tokens"] + stats["val_tokens"]) < target:
             add_batch(batch)
     except Exception as e:
+        if not os.environ.get("ALLOW_PRETRAIN_FALLBACK", "").strip() == "1":
+            raise RuntimeError(
+                "FineWeb-Edu pretrain source failed. Set ALLOW_PRETRAIN_FALLBACK=1 to permit "
+                "the legacy WikiText fallback explicitly."
+            ) from e
         print("fineweb-edu skipped, falling back to wikitext-103:", e, flush=True)
         stats["source"] = "wikitext-103"
         ds = load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1", split="train", streaming=True)
