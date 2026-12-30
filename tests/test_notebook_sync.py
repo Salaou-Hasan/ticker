@@ -120,6 +120,25 @@ def test_continuation_notebook_reuses_and_saves_cache():
     assert "PREBUILT_CACHE_DIR" in source
     assert "find_prebuilt_cache" in source
     assert "save_cache_dataset" in source
+    # The kernel clones the repo; modules must also land in /kaggle/working so
+    # run_stage/torchrun can launch /kaggle/working/kaggle_trainer.py.
+    assert "shutil.copyfile" in source
+    assert "kaggle_trainer.py" in source
+
+
+def test_stage_configs_honor_overridden_model_version(tmp_path, monkeypatch):
+    import config
+
+    monkeypatch.setattr(config, "MODEL_VERSION", "V20")
+    monkeypatch.setattr(config, "MODEL_NAME", "Ticker_V20")
+    configs = prepare_stage_configs(
+        str(tmp_path), str(tmp_path / "cache"), model_name=config.MODEL_NAME, device="cpu"
+    )
+    pcont = configs["pretrain_cont"]
+    assert pcont["model_version"] == "V20"
+    assert pcont["best_file"] == "Ticker_V20_pretrain_best.pt"
+    assert pcont["latest_file"] == "Ticker_V20_pretrain_latest.pt"
+    assert pcont["init_from"].endswith("Ticker_V19_best_pretrain.pt")
 
 
 def test_stage_tuning_and_configs_write(tmp_path):

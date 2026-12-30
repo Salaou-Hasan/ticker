@@ -206,11 +206,16 @@ MODEL_CFG_1024 = model_config(max_seq=BLOCK_SIZE)
 def build_stage_configs(
     work_dir: str,
     cache_root: str,
-    model_name: str = MODEL_NAME,
+    model_name: str = None,
     compile: bool = True,
-    version: str = MODEL_VERSION,
+    version: str = None,
 ):
     """Build the versioned Kaggle stage configs from central hyperparameters."""
+    # Resolve at call time so notebooks that override cfg.MODEL_VERSION /
+    # cfg.MODEL_NAME (e.g. the V20 continuation pretrain kernel) get the right
+    # checkpoint names.
+    model_name = model_name or MODEL_NAME
+    version = version or MODEL_VERSION
     data_dir = os.path.join(work_dir, "data")
     sft_train = os.path.join(cache_root, "sft_train")
     sft_val = os.path.join(cache_root, "sft_val")

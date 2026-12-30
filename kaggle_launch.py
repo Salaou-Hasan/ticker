@@ -53,7 +53,11 @@ def prepare_stage_configs(work_dir, cache_root, model_name=None, device="cpu", g
     """Build versioned stage configs, tune them for the GPU, and write JSON files."""
     model_name = model_name or cfg.MODEL_NAME
     pretrain_512, pretrain_1024, pretrain_cont, sft = cfg.build_stage_configs(
-        work_dir, cache_root, model_name=model_name, compile=compile
+        work_dir,
+        cache_root,
+        model_name=model_name,
+        compile=compile,
+        version=cfg.MODEL_VERSION,
     )
     configs = {
         "pretrain_512": tune_stage(pretrain_512, 512, device, gpu_names),
@@ -333,6 +337,13 @@ def run_stage(cfg_path, label, work_dir, n_gpu=None, python=None):
     """Run one stage with torchrun when GPUs are present, streaming its output."""
     python = python or sys.executable
     trainer = os.path.join(work_dir, "kaggle_trainer.py")
+    if not os.path.exists(trainer):
+        # Kernels that clone the repo instead of %%writefile-ing modules into
+        # work_dir still need to launch the trainer from the repo checkout.
+        candidate = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kaggle_trainer.py")
+        if os.path.exists(candidate):
+            trainer = candidate
+    trainer_dir = os.path.dirname(os.path.abspath(trainer))
     if n_gpu is None:
         import torch
         n_gpu = torch.cuda.device_count() if torch.cuda.is_available() else 0
@@ -344,6 +355,10 @@ def run_stage(cfg_path, label, work_dir, n_gpu=None, python=None):
     env = dict(os.environ)
     env["TRAIN_CONFIG"] = cfg_path
     env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    pythonpath = [work_dir, trainer_dir]
+    if env.get("PYTHONPATH"):
+        pythonpath.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(pythonpath))
     print(f"=== launching {label}: {' '.join(cmd)} ===", flush=True)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, bufsize=1, env=env)
