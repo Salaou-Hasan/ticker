@@ -1,0 +1,18 @@
+{
+  "id": "hasansalaou/ticker-v20-continuation-pretrain",
+  "title": "Ticker V20 Continuation Pretrain",
+  "code_file": "kaggle_pretrain_cont.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "hasansalaou/ticker-pretrain-init"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
