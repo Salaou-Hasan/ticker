@@ -19,8 +19,8 @@ from tokenizer import ConversationalTokenizer
 from verify_targeted_sft import verify_example
 
 
-def test_sft_mix_v6_config_shares_and_budget_helpers():
-    assert config.SFT_RECIPE == "sft_mix_v6"
+def test_sft_mix_v7_config_shares_and_budget_helpers():
+    assert config.SFT_RECIPE == "sft_mix_v7"
     assert config.ULTRACHAT_TOKEN_BUDGET == 45_000_000
     names = tuple(name for name, _share, _limit in config.TARGETED_SFT_SOURCES)
     assert set(names) == set(targeted.CATEGORIES)
@@ -30,16 +30,17 @@ def test_sft_mix_v6_config_shares_and_budget_helpers():
     total_share = targeted_share + config.SFT_BROAD_CHAT_SHARE
     assert abs(total_share - 1.0) < 1e-9
     assert config.SFT_BROAD_CHAT_SHARE == 0.23
-    assert config.TARGETED_SFT_MAX_REPEAT == 8
+    assert config.TARGETED_SFT_MAX_REPEAT == 6
+    assert 0.0 < config.SFT_FAMILY_HOLDOUT_FRACTION < 0.2
 
     budget = data_prep._targeted_budget(
         40_000_000, config.TARGETED_SFT_SOURCES, config.SFT_BROAD_CHAT_SHARE
     )
     assert abs(budget - 40_000_000 * 0.77 / 0.23) < 1e-3
-    assert data_prep._targeted_repeat_count(1_000_000, 4_000_000, 8) == 4
-    assert data_prep._targeted_repeat_count(100_000, 4_000_000, 8) == 8
-    assert data_prep._targeted_repeat_count(10_000_000, 1_000_000, 8) == 1
-    assert data_prep._targeted_repeat_count(0, 1_000_000, 8) == 0
+    assert data_prep._targeted_repeat_count(1_000_000, 4_000_000, 6) == 4
+    assert data_prep._targeted_repeat_count(100_000, 4_000_000, 6) == 6
+    assert data_prep._targeted_repeat_count(10_000_000, 1_000_000, 6) == 1
+    assert data_prep._targeted_repeat_count(0, 1_000_000, 6) == 0
 
 
 def test_targeted_generators_are_deterministic_and_verify():
@@ -125,3 +126,51 @@ def test_notebook_embeds_benchmark_and_targeted_module():
     assert match
     decoded = zlib.decompress(base64.b85decode(match.group(1)))
     assert decoded == (ROOT / "benchmarks" / "benchmark.jsonl").read_bytes()
+
+
+def test_every_targeted_example_has_coarse_family_metadata():
+    for category in targeted.CATEGORIES:
+        items = list(targeted.iter_targeted(category, 25, seed=1337, with_meta=True))
+        assert items, category
+        families = [meta.get("family") for _conv, meta in items]
+        assert all(isinstance(f, str) and f for f in families), category
+        # Families should be coarse labels, not one unique hash per instance.
+        assert len(set(families)) <= len(items), category
+
+
+def test_family_holdout_selects_whole_deterministic_families():
+    families = [f"family_{i:02d}" for i in range(40)]
+    held = data_prep._select_family_holdout("mathematics", families, seed=1337)
+    assert held
+    assert held.issubset(set(families))
+    again = data_prep._select_family_holdout("mathematics", families, seed=1337)
+    assert held == again
+    # Four or more families always contribute at least one OOD family.
+    assert data_prep._select_family_holdout("summarization", ["a", "b", "c", "d"], seed=7)
+    # Zero fraction disables family holdout entirely.
+    assert data_prep._select_family_holdout("tiny", ["a", "b"], seed=7, fraction=0.0) == set()
+    # A giant combinatorial family must not consume most of a category.
+    counts = {"giant": 900, "small_a": 25, "small_b": 25, "small_c": 25, "small_d": 25}
+    held = data_prep._select_family_holdout("uncertainty_hallucination", counts, seed=11)
+    assert held
+    assert "giant" not in held
+    assert sum(counts[f] for f in held) <= 200
+
+
+def test_compositional_examples_verify_and_span_skills():
+    items = list(targeted.iter_targeted("compositional", 80, seed=1337, with_meta=True))
+    assert len(items) >= 40
+    subtypes = {meta.get("subtype") for _conv, meta in items}
+    assert {"math_format_exact", "logic_constraint", "code_constraint", "summary_constraint"} <= subtypes
+    for conv, meta in items:
+        assert verify_example("compositional", conv, meta), conv[0]["content"]
+
+
+def test_summary_examples_include_verified_key_facts():
+    items = list(targeted.iter_targeted("summarization", 80, seed=1337, with_meta=True))
+    assert items
+    for conv, meta in items:
+        assert meta.get("key_facts")
+        assert verify_example("summarization", conv, meta)
+        summary = conv[-1]["content"]
+        assert targeted.summary_key_facts_present(summary, meta["key_facts"])

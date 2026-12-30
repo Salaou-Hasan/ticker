@@ -107,7 +107,7 @@ def test_save_cache_dataset_writes_metadata(tmp_path):
 
 
 def test_continuation_notebook_reuses_and_saves_cache():
-    nb = json.loads((ROOT / "kaggle_pretrain_cont" / "kaggle_pretrain_cont.ipynb").read_text(encoding="utf-8"))
+    nb = json.loads((ROOT / "kaggle" / "v20_pretrain_cont" / "kaggle_pretrain_cont.ipynb").read_text(encoding="utf-8"))
     source = "".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
     for cell in nb["cells"]:
         if cell["cell_type"] != "code":
@@ -139,6 +139,33 @@ def test_stage_configs_honor_overridden_model_version(tmp_path, monkeypatch):
     assert pcont["best_file"] == "Ticker_V20_pretrain_best.pt"
     assert pcont["latest_file"] == "Ticker_V20_pretrain_latest.pt"
     assert pcont["init_from"].endswith("Ticker_V19_best_pretrain.pt")
+
+
+def test_speed_bench_notebook_matches_sources():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import make_speed_bench_notebook as gen
+
+    expected = gen.build_notebook()
+    committed = json.loads((ROOT / "kaggle" / "speed_bench" / "kaggle_speed_bench.ipynb").read_text(encoding="utf-8"))
+    assert committed == expected, "regenerate kaggle_speed_bench notebook"
+    code_cells = [
+        "".join(c["source"]) for c in committed["cells"] if c["cell_type"] == "code"
+    ]
+    for src in code_cells:
+        if src.startswith("%%writefile"):
+            continue
+        lines = []
+        for ln in src.splitlines():
+            indent = ln[:len(ln) - len(ln.lstrip())]
+            lines.append(indent + "pass" if ln.lstrip().startswith("!") else ln)
+        compile("\n".join(lines), "<speed_bench_cell>", "exec")
+    embedded = [src.splitlines()[0] for src in code_cells if src.startswith("%%writefile")]
+    for mod in gen.EMBED_MODULES:
+        assert f"%%writefile /kaggle/working/{mod}" in embedded
+    meta = json.loads((ROOT / "kaggle" / "speed_bench" / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["code_file"] == "kaggle_speed_bench.ipynb"
+    assert meta["machine_shape"] == "NvidiaTeslaT4"
+    assert meta["dataset_sources"] == []
 
 
 def test_stage_tuning_and_configs_write(tmp_path):

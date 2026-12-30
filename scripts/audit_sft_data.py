@@ -10,7 +10,13 @@ import json
 import os
 import random
 import re
+import sys
 from collections import Counter, defaultdict
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "core"))
+from script_utils import BENCHMARKS_DIR, ensure_repo_on_path  # noqa: E402
+ensure_repo_on_path()
 
 os.environ.pop("HF_TOKEN", None)
 os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
@@ -71,7 +77,7 @@ def main():
     tok = ConversationalTokenizer()
     enc = tok._encoding
     special_ids = tok.special_tokens
-    eval_data = json.load(open("eval_prompts.json", encoding="utf-8"))
+    eval_data = json.load(open(BENCHMARKS_DIR / "eval_prompts.json", encoding="utf-8"))
     eval_prompt_by_hash = {}
     for p in eval_data["prompts"]:
         for m in p["messages"]:

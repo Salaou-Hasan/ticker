@@ -63,7 +63,9 @@ def main():
     os.makedirs(work_dir, exist_ok=True)
     sys.path.insert(0, work_dir)
 
+    import model as model_mod
     from model import GPT, probe_fused_ce, ce_backend_name, ce_probe_notes
+    model_mod.configure_speed(CFG)
     from evaluation import git_sha
     from telemetry import build_run_payload
 
@@ -180,12 +182,17 @@ def main():
         try:
             torch._dynamo.config.suppress_errors = bool(CFG.get("compile_suppress_errors", True))
             compile_mode = CFG.get("compile_mode")
-            if compile_mode:
+            compile_options = CFG.get("compile_options")
+            if compile_mode and compile_options:
+                train_model = torch.compile(raw, mode=compile_mode, options=compile_options)
+            elif compile_mode:
                 train_model = torch.compile(raw, mode=compile_mode)
+            elif compile_options:
+                train_model = torch.compile(raw, options=compile_options)
             else:
                 train_model = torch.compile(raw)
             if is_main:
-                print("torch.compile enabled", compile_mode or "default", flush=True)
+                print("torch.compile enabled", compile_mode or "default", compile_options or "", flush=True)
         except Exception as e:
             train_model = raw
             if is_main:
@@ -334,6 +341,7 @@ def main():
 
             ddp.train()
             opt.zero_grad(set_to_none=True)
+            model_mod.reset_ce_weight_cache()
             accum_loss = torch.zeros((), device=device)
             loss_accum = MicrobatchLossAccumulator()
             # Avoid per-step cuda.synchronize() stalls; time asynchronously between steps.

@@ -11,9 +11,13 @@ from conversations import END_TURN, END_CONVERSATION, apply_system_prompt
 def resolve_checkpoint(path):
     candidates = [
         path,
+        os.path.join("checkpoints", path),
         os.path.join("models", path),
+        os.path.join("checkpoints", "models", path),
         "eval_artifacts/kaggle_output/best.pt",
+        "checkpoints/best_pretrain.pt",
         "models/best_pretrain.pt",
+        "checkpoints/models/best_pretrain.pt",
     ]
     for c in candidates:
         if c and os.path.exists(c) and os.path.getsize(c) > 0:

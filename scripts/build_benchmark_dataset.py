@@ -10,39 +10,22 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from benchmark_data import DOMAIN_NAMES, all_questions  # noqa: E402
+from benchmarks.dataset_checks import (  # noqa: E402
+    EXPECTED_DIFFICULTY_COUNTS,
+    validate_question_dataset,
+)
 
 OUT_PATH = os.path.join(ROOT, "benchmarks", "benchmark.jsonl")
 EXPECTED_DOMAINS = list(DOMAIN_NAMES.keys())
-EXPECTED_DIFFICULTIES = {"easy": 3, "intermediate": 4, "difficult": 3}
+EXPECTED_DIFFICULTIES = EXPECTED_DIFFICULTY_COUNTS
 
 
 def validate(questions):
-    errors = []
-    ids = [q.get("id") for q in questions]
-    if len(questions) != 100:
-        errors.append(f"expected 100 questions, got {len(questions)}")
-    if len(set(ids)) != len(ids):
-        errors.append("question ids are not unique")
-    questions_text = [" ".join((q.get("question") or "").lower().split()) for q in questions]
-    if any(not t for t in questions_text):
-        errors.append("empty question text")
-    if len(set(questions_text)) != len(questions_text):
-        errors.append("question text is not unique")
-
-    by_domain = Counter(q.get("domain") for q in questions)
-    for domain in EXPECTED_DOMAINS:
-        if by_domain.get(domain, 0) != 10:
-            errors.append(f"{domain}: expected 10 questions, got {by_domain.get(domain, 0)}")
-        subset = [q for q in questions if q.get("domain") == domain]
-        by_diff = Counter(q.get("difficulty") for q in subset)
-        for difficulty, expected in EXPECTED_DIFFICULTIES.items():
-            if by_diff.get(difficulty, 0) != expected:
-                errors.append(
-                    f"{domain}: expected {expected} {difficulty}, got {by_diff.get(difficulty, 0)}"
-                )
-    if set(by_domain) - set(EXPECTED_DOMAINS):
-        errors.append(f"unexpected domains: {sorted(set(by_domain) - set(EXPECTED_DOMAINS))}")
-    return errors
+    return validate_question_dataset(
+        questions,
+        EXPECTED_DOMAINS,
+        expected_difficulties=EXPECTED_DIFFICULTIES,
+    )
 
 
 def main():

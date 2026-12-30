@@ -12,8 +12,9 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "core"))
+from script_utils import ensure_repo_on_path  # noqa: E402
+ensure_repo_on_path()
 
 import config as cfg  # noqa: E402
 import targeted_sft as targeted  # noqa: E402

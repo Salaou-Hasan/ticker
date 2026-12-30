@@ -15,7 +15,16 @@ import sys
 import time
 import urllib.request
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "core"))
+try:
+    from script_utils import ensure_repo_on_path
+    ensure_repo_on_path()
+except Exception:
+    # Watchdog remains usable for process/HTTP checks even if optional path
+    # helpers are unavailable.
+    pass
+
 API_HOST = os.environ.get("WATCHDOG_API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 API_UNIT = os.environ.get("WATCHDOG_API_UNIT", "ticker-api.service")

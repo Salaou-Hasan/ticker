@@ -87,29 +87,38 @@ WARMUP_STEPS = PRETRAIN_512_WARMUP_STEPS
 MAX_STEPS = PRETRAIN_512_STEPS + PRETRAIN_1024_STEPS
 
 # Stage 2: Supervised fine-tuning (multi-turn chat, assistant_only loss)
-# V22: 1.5x V21 token budget, rebalanced to lift weak domains (RC, summarization,
-# instruction/constraint following) while preserving V21 gains.
-SFT_RECIPE = "sft_mix_v6"
+# V22: 1.5x V21 token budget, sft_mix_v7 adds compositional cross-skill examples,
+# family-held-out validation, semantic summary key-fact checks, richer RC, and
+# more unique examples per weak domain with less catalog repetition.
+SFT_RECIPE = "sft_mix_v7"
 ULTRACHAT_EXAMPLES = 250_000
 ULTRACHAT_TOKEN_BUDGET = 45_000_000
 SFT_MAX_CONV_TOKENS = 1280
 SFT_CURATED_REPEATS = 200
-# Targeted verified SFT mix (sft_mix_v6): category, share of cache, unique generation cap.
-# Shares sum to 0.77 targeted + 0.23 broad chat = 1.0.
+# Fraction of generator families held out (validation only) to measure
+# generalization to unseen templates/families instead of prompt-key memorization.
+SFT_FAMILY_HOLDOUT_FRACTION = 0.05
+# Targeted verified SFT mix (sft_mix_v7): category, share of cache, unique generation cap.
+# Shares sum to 0.77 targeted + 0.23 broad chat = 1.0. Math/logic/RC/summary get
+# larger absolute token budgets; coding/science/uncertainty/GK/memory are preserved.
 TARGETED_SFT_SOURCES = (
-    ("reading_comprehension", 0.10, 24_000),
-    ("instruction_following", 0.14, 80_000),
-    ("summarization", 0.08, 24_000),
-    ("mathematics", 0.08, 50_000),
-    ("logical_reasoning", 0.08, 40_000),
-    ("coding_programming", 0.10, 50_000),
-    ("scientific_reasoning", 0.06, 40_000),
-    ("uncertainty_hallucination", 0.05, 20_000),
-    ("general_knowledge", 0.04, 30_000),
-    ("multi_turn_memory", 0.04, 16_000),
+    ("compositional", 0.06, 40_000),
+    ("instruction_following", 0.12, 100_000),
+    ("reading_comprehension", 0.10, 40_000),
+    ("summarization", 0.08, 40_000),
+    ("mathematics", 0.10, 60_000),
+    ("logical_reasoning", 0.09, 50_000),
+    ("coding_programming", 0.07, 60_000),
+    ("scientific_reasoning", 0.05, 50_000),
+    ("uncertainty_hallucination", 0.04, 30_000),
+    ("general_knowledge", 0.03, 40_000),
+    ("multi_turn_memory", 0.03, 24_000),
 )
 SFT_BROAD_CHAT_SHARE = 0.23
-TARGETED_SFT_MAX_REPEAT = 8
+# Dry-run v7 cache check: cap 4 left targeted sources at ~73% of the cache
+# because several verified generators have finite unique pools. Cap 6 restores
+# the intended ~76-77% targeted share while staying below V21's cap of 8.
+TARGETED_SFT_MAX_REPEAT = 6
 SFT_LEARNING_RATE = 1e-4
 SFT_MIN_LR = 1e-5
 SFT_WARMUP_STEPS = 150
@@ -221,6 +230,9 @@ def build_stage_configs(
     sft_val = os.path.join(cache_root, "sft_val")
     cont_train = os.path.join(cache_root, "pretrain_cont_train")
     cont_val = os.path.join(cache_root, "pretrain_cont_val")
+    pretrain_train = os.path.join(cache_root, "pretrain_train")
+    pretrain_val = os.path.join(cache_root, "pretrain_val")
+    pretrain_val_dirs = {"prose": pretrain_val, "chat": sft_val}
 
     def stage(stage_name: str, **overrides):
         cfg = {
@@ -275,12 +287,9 @@ def build_stage_configs(
         target_tokens=PRETRAIN_512_STEPS * T4_TOKENS_PER_STEP,
         eval_interval=EVAL_INTERVAL,
         save_interval=SAVE_INTERVAL,
-        train_cache_dir=os.path.join(cache_root, "pretrain_train"),
-        val_cache_dir=os.path.join(cache_root, "pretrain_val"),
-        val_cache_dirs={
-            "prose": os.path.join(cache_root, "pretrain_val"),
-            "chat": sft_val,
-        },
+        train_cache_dir=pretrain_train,
+        val_cache_dir=pretrain_val,
+        val_cache_dirs=dict(pretrain_val_dirs),
         val_domain="prose",
         muon_lr=PRETRAIN_512_MUON_LR,
     )
@@ -299,12 +308,9 @@ def build_stage_configs(
         save_interval=SAVE_INTERVAL,
         eval_samples=True,
         eval_samples_interval=250,
-        train_cache_dir=os.path.join(cache_root, "pretrain_train"),
-        val_cache_dir=os.path.join(cache_root, "pretrain_val"),
-        val_cache_dirs={
-            "prose": os.path.join(cache_root, "pretrain_val"),
-            "chat": sft_val,
-        },
+        train_cache_dir=pretrain_train,
+        val_cache_dir=pretrain_val,
+        val_cache_dirs=dict(pretrain_val_dirs),
         val_domain="prose",
         init_from=os.path.join(work_dir, p512_files["best"]),
     )

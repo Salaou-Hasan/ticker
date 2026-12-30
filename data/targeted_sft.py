@@ -34,6 +34,7 @@ CATEGORIES = (
     "uncertainty_hallucination",
     "multi_turn_memory",
     "reading_comprehension",
+    "compositional",
 )
 
 
@@ -204,7 +205,166 @@ def _iter_category(category, limit, seed):
         return _iter_memory(seed, limit)
     if category == "reading_comprehension":
         return _iter_reading(seed, limit)
+    if category == "compositional":
+        return _iter_compositional(seed, limit)
     raise ValueError(f"Unknown targeted SFT category: {category}")
+
+
+def _template_family(category, conv, meta):
+    """Coarse generator family used for family-held-out generalization splits."""
+    meta = meta or {}
+    prompt = (conv[0].get("content") if conv else "") or ""
+    answer = (conv[-1].get("content") if conv else "") or ""
+    if category == "instruction_following":
+        cts = sorted({c.get("type", "?") for c in meta.get("constraints") or []})
+        return "if_" + ("_".join(cts) if cts else "unknown")
+    if category == "coding_programming":
+        fn = meta.get("function_name") or "unknown"
+        if meta.get("verifier") == "fixed_catalog":
+            return "code_catalog_" + fn
+        return "code_" + re.sub(r"_.*$", "", fn)
+    if category == "mathematics":
+        low = prompt.lower()
+        if "solve for x" in low:
+            return "math_linear_equation"
+        if "probability" in low or "marble" in low:
+            return "math_probability"
+        if "simple interest" in low:
+            return "math_interest"
+        if "percent increase" in low or "after a" in low and "increase" in low:
+            return "math_percent_increase"
+        if "sale price" in low or "discount" in low:
+            return "math_discount"
+        if "% of" in low or "percent of" in low:
+            return "math_percent"
+        if "triangle" in low and "area" in low:
+            return "math_triangle_area"
+        if "rectangle" in low and "area" in low:
+            return "math_rectangle_area"
+        if "rectangle" in low and "perimeter" in low:
+            return "math_rectangle_perimeter"
+        if "average" in low:
+            return "math_average"
+        if "sequence" in low or "pattern" in low:
+            return "math_sequence"
+        if "miles per hour" in low and "how far" in low:
+            return "math_distance"
+        if "how many hours" in low or "hours does the trip" in low:
+            return "math_time"
+        if "apples cost" in low or "cost" in low and "each" in low:
+            return "math_unit_price"
+        if "delivery fee" in low or "total cost" in low:
+            return "math_word_cost"
+        if "boxes" in low and "in all" in low or "are in" in low and "box" in low:
+            return "math_word_multiplication"
+        if "gave away" in low or "left" in low:
+            return "math_word_subtraction"
+        if "buys" in low or "have now" in low:
+            return "math_word_addition"
+        if "fraction" in low:
+            return "math_fraction_addition"
+        if "+" in prompt:
+            return "math_addition"
+        if "-" in prompt:
+            return "math_subtraction"
+        if "*" in prompt or "multiply" in low or "product" in low:
+            return "math_multiplication"
+        if "/" in prompt or "divide" in low:
+            return "math_division"
+        return "math_other"
+    if category == "logical_reasoning":
+        low = prompt.lower()
+        if "sit" in low and "row" in low:
+            return "logic_seating"
+        if "knight" in low or "knave" in low:
+            return "logic_knights"
+        if low.startswith("all ") or "can we conclude" in low or "can any" in low:
+            return "logic_syllogism"
+        if "pattern" in low:
+            return "logic_sequence"
+        if "day of the week" in low:
+            return "logic_day"
+        return "logic_ordering"
+    if category == "scientific_reasoning":
+        # Keep a concept-level family so contextual paraphrases stay together.
+        return "science_" + str(meta.get("answer_hash") or answer_hash(_norm(answer)))[:16]
+    if category == "general_knowledge":
+        low = prompt.lower()
+        if "larger by" in low or "ranks higher" in low:
+            return "gk_ranking"
+        return "gk_fact_" + str(meta.get("answer_hash") or answer_hash(_norm(answer)))[:16]
+    if category == "summarization":
+        low = prompt.lower()
+        if "volunteers" in low:
+            return "sum_repair"
+        if "students at" in low:
+            return "sum_school"
+        if "opened a new" in low:
+            return "sum_venue"
+        if "weather" in low or "storm" in low or "rain" in low:
+            return "sum_weather"
+        if "library" in low or "book" in low:
+            return "sum_library"
+        return "sum_other"
+    if category == "uncertainty_hallucination":
+        beh = meta.get("expected_behavior")
+        if beh == "reject_false_premise":
+            return "unc_false_premise"
+        if beh == "answer":
+            return "unc_answer_control"
+        low = prompt.lower()
+        if "study" in low or "verify" in " ".join(meta.get("must_include") or []).lower():
+            return "unc_unverifiable"
+        if "best" in low:
+            return "unc_subjective"
+        if "temperature" in low and "will" in low:
+            return "unc_future"
+        if any(w in low for w in ["my phone", "home address", "date of birth", "mother", "bank", "email", "password"]):
+            return "unc_private"
+        return "unc_underdetermined"
+    if category == "multi_turn_memory":
+        low = prompt.lower()
+        if meta.get("expected_behavior") == "ask_missing":
+            return "mem_missing"
+        if "allergic" in low:
+            return "mem_allergy"
+        if "moved to" in low or "actually" in low:
+            return "mem_update"
+        if "code" in low:
+            return "mem_code"
+        if "year" in low or "old" in low:
+            return "mem_age"
+        if "live in" in low:
+            return "mem_profile"
+        return "mem_name"
+    if category == "reading_comprehension":
+        if meta.get("expected_behavior") == "not_stated":
+            return "rc_not_stated"
+        low = prompt.lower()
+        if "if it rains" in low and "what should visitors bring" in low:
+            return "rc_multihop"
+        if "separately" in low:
+            return "rc_distractor"
+        if "price of" in low:
+            return "rc_paraphrase_price"
+        if "what time does it end" in low or "lasts" in low:
+            return "rc_inference_duration"
+        if "shop" in low or "discount" in low:
+            return "rc_shop"
+        if "planted" in low or "garden" in low:
+            return "rc_garden"
+        if "coach" in low or "team" in low or "game" in low:
+            return "rc_team"
+        if "meeting" in low or "residents" in low:
+            return "rc_meeting"
+        if "answer with only" in low:
+            return "rc_exact"
+        if "organized a" in low:
+            return "rc_event"
+        return "rc_other"
+    if category == "compositional":
+        return meta.get("family") or "comp_" + meta.get("subtype", "unknown")
+    return category
 
 
 def iter_targeted(category, limit, seed=DEFAULT_SEED, with_meta=False):
@@ -212,6 +372,8 @@ def iter_targeted(category, limit, seed=DEFAULT_SEED, with_meta=False):
     unique = _unique_examples(_iter_category(category, limit, seed))
     n = 0
     for conv, meta in unique:
+        meta = dict(meta or {})
+        meta.setdefault("family", _template_family(category, conv, meta))
         yield (conv, meta) if with_meta else conv
         n += 1
         if n >= limit:
@@ -574,11 +736,49 @@ def _instr_multiturn(rng):
     return conv, [constraint]
 
 
+def _instr_combined(rng):
+    """Multi-constraint examples that force constraint composition."""
+    subj = f"{rng.choice(_ADJ)} {rng.choice(_ACTIVITIES)} in the {rng.choice(_PLACES)}"
+    phrase = rng.choice(["with care", "small steps", "a clear plan", "quiet moments", "fresh air"])
+    mode = rng.randrange(4)
+    if mode == 0:
+        starter = rng.choice(["Today", "In short", "Of course", "At home", "For us"])
+        answer = f"{starter}, {phrase} help {subj}."
+        constraints = [{"type": "starts_with", "phrase": starter},
+                       {"type": "includes", "phrase": phrase},
+                       {"type": "exact_sentences", "n": 1}]
+        prompt = (f"Write one sentence about {subj} that starts with '{starter}' "
+                  f"and includes the phrase '{phrase}'.")
+    elif mode == 1:
+        word = rng.choice(["very", "really", "always", "never", "easy", "hard", "best"])
+        answer = f"Use {phrase}. Keep {subj} simple."
+        if re.search(r"(?<![A-Za-z0-9])" + re.escape(word) + r"(?![A-Za-z0-9])", answer, re.I):
+            return None
+        constraints = [{"type": "exact_sentences", "n": 2},
+                       {"type": "includes", "phrase": phrase},
+                       {"type": "excludes_word", "word": word}]
+        prompt = (f"Write exactly two sentences about {subj}. Include '{phrase}' "
+                  f"and do not use the word '{word}'.")
+    elif mode == 2:
+        answer = f"{phrase} make {subj} calmer"
+        constraints = [{"type": "lowercase"}, {"type": "no_punctuation"},
+                       {"type": "includes", "phrase": phrase}]
+        prompt = (f"Write one sentence about {subj} using lowercase letters only, "
+                  f"no punctuation, and include '{phrase}'.")
+    else:
+        answer = f"{subj.capitalize()} feels calm. {phrase.capitalize()} help."
+        constraints = [{"type": "exact_sentences", "n": 2},
+                       {"type": "max_words", "n": 12}]
+        prompt = (f"Describe {subj} in exactly two sentences using at most 12 words total.")
+    return prompt, answer, constraints
+
+
 _INSTR_FAMILIES = [
     _instr_exact_words, _instr_word_range, _instr_sentence_count, _instr_starts_with,
     _instr_includes, _instr_excludes_word, _instr_excludes_letter, _instr_lowercase,
     _instr_no_punctuation, _instr_exact_text, _instr_only_word, _instr_json,
-    _instr_numbered_list, _instr_bullets, _instr_markdown_table,
+    _instr_numbered_list, _instr_bullets, _instr_markdown_table, _instr_combined,
+    _instr_combined,
 ]
 
 
@@ -1641,7 +1841,7 @@ _SUM_EVENTS = ["science fair", "open house", "town meeting", "school showcase", 
 
 
 def _summary_candidate(rng):
-    kind = rng.randrange(3)
+    kind = rng.randrange(6)
     if kind == 0:
         name, name2 = rng.sample(_SUM_NAMES, 2)
         venue, city, day, day2 = rng.choice(_SUM_VENUES), rng.choice(_SUM_CITIES), rng.choice(_SUM_DAYS), rng.choice(_SUM_DAYS)
@@ -1655,6 +1855,7 @@ def _summary_candidate(rng):
                    f"Visitors can join every {day2} from {time}.")
         summary = (f"{name} started a {venue} in {city}; the team prepared supplies and a sheltered "
                    f"backup space for {weather}.")
+        key_facts = [name, venue, city]
     elif kind == 1:
         city, place, day, month = rng.choice(_SUM_CITIES), rng.choice(_SUM_VENUES), rng.choice(_SUM_DAYS), rng.choice(_SUM_MONTHS)
         name, item, item2 = rng.choice(_SUM_NAMES), rng.choice(_SUM_ITEMS), rng.choice(_SUM_ITEMS)
@@ -1666,8 +1867,9 @@ def _summary_candidate(rng):
                    f"The group plans to return next {month}.")
         summary = (f"{name}'s crew fixed many {item} in {city} with shared tools and a checklist; "
                    f"another session is planned for next {month}.")
-    else:
-        school, city, project = rng.choice(_SUM_CITIES), rng.choice(_SUM_CITIES), rng.choice(_SUM_PROJECTS)
+        key_facts = [name, item, city]
+    elif kind == 2:
+        city, project = rng.choice(_SUM_CITIES), rng.choice(_SUM_PROJECTS)
         subject, name, material = rng.choice(_SUM_SUBJECTS), rng.choice(_SUM_NAMES), rng.choice(_SUM_ITEMS)
         day, event = rng.choice(_SUM_DAYS), rng.choice(_SUM_EVENTS)
         n = rng.randrange(2, 9)
@@ -1679,7 +1881,44 @@ def _summary_candidate(rng):
                    f"The class will present it at the {event} next week.")
         summary = (f"Students in {city} tested a {project} for {subject} and will show their improved "
                    f"design at the {event}.")
-    return passage, summary
+        key_facts = [city, project, subject, event]
+    elif kind == 3:
+        city, day, venue = rng.choice(_SUM_CITIES), rng.choice(_SUM_DAYS), rng.choice(_SUM_VENUES)
+        weather, shelter = rng.choice(_SUM_WEATHER), rng.choice(_SUM_SHELTERS)
+        name = rng.choice(_SUM_NAMES)
+        n = rng.randrange(10, 60)
+        passage = (f"Organizers in {city} planned an outdoor {venue} event for {day}. "
+                   f"{name} said {n} volunteers would set up tables and greet guests. "
+                   f"Because {weather} was forecast, the event will move into the {shelter} if needed. "
+                   f"Guests should check the {rng.choice(_SUM_BOARDS)} for schedule updates.")
+        summary = (f"{city} will host a {venue} event on {day}; if {weather} arrives, it will move to the {shelter}.")
+        key_facts = [city, venue, day]
+    elif kind == 4:
+        city, day, venue = rng.choice(_SUM_CITIES), rng.choice(_SUM_DAYS), rng.choice(_SUM_VENUES)
+        name, item = rng.choice(_SUM_NAMES), rng.choice(_SUM_ITEMS)
+        n = rng.randrange(4, 30)
+        passage = (f"The {venue} in {city} is collecting {item} for a {day} community drive. "
+                   f"{name} said the goal is {n} new donations before the end of the month. "
+                   f"A drop box will stay open during regular hours, and volunteers will sort every item. "
+                   f"Residents who want to help can sign up at the front desk.")
+        summary = (f"The {venue} in {city} is collecting {item} for a {day} drive with a goal of {n} donations.")
+        key_facts = [venue, city, item, day]
+    else:
+        name, city, place = rng.choice(_SUM_NAMES), rng.choice(_SUM_CITIES), rng.choice(_SUM_VENUES)
+        activity, day = rng.choice(_ACTIVITIES), rng.choice(_SUM_DAYS)
+        weather = rng.choice(_SUM_WEATHER)
+        passage = (f"{name} started a weekly {activity} group at the {place} in {city}. "
+                   f"Members meet every {day} morning to practice and share advice. "
+                   f"When {weather} kept people indoors, the group moved to a smaller room and kept the session short. "
+                   f"New members can join by speaking with {name} at the front desk.")
+        summary = (f"{name} runs a weekly {activity} group in {city}; members meet on {day} and adapt to {weather}.")
+        key_facts = [name, activity, city, day]
+    return passage, summary, key_facts, f"sum_kind_{kind}"
+
+
+def summary_key_facts_present(summary, key_facts):
+    low = (summary or "").lower()
+    return bool(key_facts) and all(str(fact).lower() in low for fact in key_facts)
 
 
 def _iter_summarization(seed, limit):
@@ -1690,7 +1929,7 @@ def _iter_summarization(seed, limit):
     raw_target = max(limit * 6, 1000)
     while produced < raw_target and attempts < max_attempts:
         attempts += 1
-        passage, summary = _summary_candidate(rng)
+        passage, summary, key_facts, family = _summary_candidate(rng)
         metrics = summary_metrics(passage, summary)
         if metrics["sentence_count"] > 2 or metrics["word_count"] < 12:
             continue
@@ -1698,6 +1937,7 @@ def _iter_summarization(seed, limit):
             continue
         wc = len(summary.split())
         mode = rng.choice(["sentences", "sentences", "one_sentence", "word_limit"])
+        used_key_facts = list(key_facts)
         if mode == "one_sentence":
             # Keep only the first sentence when it is already a good short summary.
             first = summary.split(". ")[0].strip()
@@ -1710,6 +1950,9 @@ def _iter_summarization(seed, limit):
                 continue
             summary = first
             metrics = first_metrics
+            used_key_facts = [f for f in key_facts if str(f).lower() in summary.lower()]
+            if len(used_key_facts) < min(2, len(key_facts)):
+                continue
             prompt = rng.choice([
                 f"Summarize the following passage in one sentence.\n\n{passage}",
                 f"Write a one-sentence summary of this passage.\n\n{passage}",
@@ -1733,10 +1976,14 @@ def _iter_summarization(seed, limit):
                 f"Write a concise summary of this passage using no more than {sentence_limit} sentences.\n\n{passage}",
                 f"Read the passage and give a brief summary of {sentence_limit} sentences or fewer:\n\n{passage}",
             ])
+        if not summary_key_facts_present(summary, used_key_facts):
+            continue
         yield _conv(prompt, summary), {
             "verifier": "summary_metrics",
+            "family": family,
             "metrics": metrics,
             "sentence_limit": sentence_limit,
+            "key_facts": used_key_facts,
         }
         produced += 1
 
@@ -2120,7 +2367,7 @@ _READ_SKILLS = ["passing", "dribbling", "shooting", "blocking", "serving", "catc
 
 
 def _reading_candidate(rng):
-    kind = rng.randrange(7)
+    kind = rng.randrange(11)
     name = rng.choice(_READ_NAMES)
     city = rng.choice(_READ_CITIES)
     day, day2 = rng.sample(_READ_DAYS, 2)
@@ -2213,7 +2460,7 @@ def _reading_candidate(rng):
         ])
         prompt = passage + "\n\n" + q
         return _conv(prompt, ans), {"verifier": "grounded_qa", "expected_behavior": "not_stated", "must_include": ["does not"]}
-    else:
+    elif kind == 6:
         # short-answer extraction: answer with the exact value from the passage
         n = rng.randrange(5, 40)
         plant, place, freq, marker = rng.choice(_READ_PLANTS), rng.choice(_READ_VENUES), rng.choice(["morning", "evening", "two days", "three days"]), rng.choice(["wooden sign", "blue flag", "small label", "white stake"])
@@ -2231,6 +2478,65 @@ def _reading_candidate(rng):
         passage_check = passage
         prompt = passage_check + "\n\n" + q
         return _conv(prompt, ans), {"verifier": "grounded_qa", "expected": expected}
+    elif kind == 7:
+        # multi-hop: combine two details from separate sentences
+        event, venue, item, indoor = rng.choice(_READ_EVENTS), rng.choice(_READ_VENUES), rng.choice(_READ_ITEMS), rng.choice(_READ_VENUES)
+        passage = (f"Read the passage and answer the question.\n\n"
+                   f"{name} organized a {event} at the {venue} in {city} on {day}. "
+                   f"Visitors should bring a {item}. "
+                   f"If it rains, the event will move to the {indoor}.")
+        q = f"If it rains on {day}, where will the {event} be held and what should visitors bring?"
+        ans = f"If it rains, the {event} moves to the {indoor}, and visitors should bring a {item}."
+        prompt = passage + "\n\n" + q
+        return _conv(prompt, ans), {"verifier": "grounded_qa", "expected_behavior": "answer",
+                                    "must_include": [indoor, item]}
+    elif kind == 8:
+        # two entities / distractor passage
+        name2 = rng.choice([x for x in _READ_NAMES if x != name])
+        event1, event2 = rng.sample(_READ_EVENTS, 2)
+        venue1, venue2 = rng.sample(_READ_VENUES, 2)
+        city2 = rng.choice([x for x in _READ_CITIES if x != city])
+        passage = (f"Read the passage and answer the question.\n\n"
+                   f"{name} organized a {event1} at the {venue1} in {city} on {day}. "
+                   f"Separately, {name2} organized a {event2} at the {venue2} in {city2} on {day2}.")
+        q = f"Who organized the {event1}?"
+        ans = f"{name} organized the {event1}."
+        prompt = passage + "\n\n" + q
+        return _conv(prompt, ans), {"verifier": "grounded_qa", "expected": name}
+    elif kind == 9:
+        # paraphrased question (answer wording differs from question wording)
+        shop = rng.choice(["bakery", "bookshop", "flower shop", "tool shop", "toy store"])
+        street, item = rng.choice(_READ_STREETS), rng.choice(_READ_ITEMS)
+        price = rng.randrange(3, 40)
+        passage = (f"Read the passage and answer the question.\n\n"
+                   f"The {shop} on {street} in {city} sells a {item} for ${price}. "
+                   f"It is open from {time} until 8 pm on {day}.")
+        q = f"What is the price of the {item}?"
+        ans = f"The price is ${price}."
+        prompt = passage + "\n\n" + q
+        return _conv(prompt, ans), {"verifier": "grounded_qa", "expected": f"${price}"}
+    else:
+        # derived inference: compute a detail that is not written verbatim
+        start_hour = rng.choice([8, 9, 10, 11, 1, 2, 3, 4])
+        suffix = "am" if start_hour in (8, 9, 10, 11) else "pm"
+        duration = rng.randrange(1, 4)
+        end_hour = start_hour + duration
+        end_suffix = suffix
+        if end_hour >= 12:
+            end_hour -= 12
+            if end_hour == 0:
+                end_hour = 12
+            end_suffix = "pm" if suffix == "am" else "am"
+        start = f"{start_hour} {suffix}"
+        end = f"{end_hour} {end_suffix}"
+        venue = rng.choice(_READ_VENUES)
+        passage = (f"Read the passage and answer the question.\n\n"
+                   f"A {rng.choice(_READ_EVENTS)} at the {venue} in {city} starts at {start} on {day} "
+                   f"and lasts {duration} hour{'s' if duration != 1 else ''}.")
+        q = "What time does it end?"
+        ans = f"It ends at {end}."
+        prompt = passage + "\n\n" + q
+        return _conv(prompt, ans), {"verifier": "grounded_qa", "expected": end, "derived": True}
 
     if expected.lower() not in passage_check.lower():
         return None
@@ -2253,6 +2559,133 @@ def _iter_reading(seed, limit):
     while produced < raw_target and attempts < max_attempts:
         attempts += 1
         out = _reading_candidate(rng)
+        if out is None:
+            continue
+        conv, meta = out
+        yield conv, meta
+        produced += 1
+
+
+# ---------------------------------------------------------------------------
+# Compositional cross-skill examples
+# ---------------------------------------------------------------------------
+
+def _compositional_candidate(rng):
+    kind = rng.randrange(4)
+    if kind == 0:
+        for _ in range(40):
+            q, a = _math_candidate(rng)
+            tail = a.rsplit("The answer is ", 1)[-1].rstrip(".")
+            try:
+                Fraction(tail)
+            except Exception:
+                continue
+            if rng.random() < 0.5:
+                prompt = q + " Reply with only the final answer and nothing else."
+                answer = tail
+                constraints = [{"type": "exact_text", "text": tail}]
+                subtype = "math_format_exact"
+            else:
+                prompt = q + " Begin your answer with 'Answer:' and show the short calculation."
+                answer = "Answer: " + a
+                constraints = [{"type": "starts_with", "phrase": "Answer:"}]
+                subtype = "math_format_prefixed"
+            return _conv(prompt, answer), {
+                "verifier": "compositional",
+                "subtype": subtype,
+                "base_verifier": "math_exact",
+                "expected": tail,
+                "constraints": constraints,
+            }
+        return None
+    if kind == 1:
+        base_fn = rng.choice([_logic_ordering, _logic_seating, _logic_knights,
+                              _logic_syllogism, _logic_sequence, _logic_day])
+        out = base_fn(rng)
+        if out is None:
+            return None
+        q, a, base_meta = out
+        style = rng.randrange(3)
+        if style == 0:
+            prefix = "Result:"
+            prompt = q + " Answer in one sentence and begin with 'Result:'."
+            answer = f"{prefix} {a}"
+            constraints = [{"type": "starts_with", "phrase": prefix},
+                           {"type": "exact_sentences", "n": 1}]
+        elif style == 1:
+            prompt = q + " Answer with one sentence and end with 'checked'."
+            answer = a.rstrip(" .!?") + ", checked."
+            constraints = [{"type": "ends_with", "phrase": "checked"},
+                           {"type": "exact_sentences", "n": 1}]
+        else:
+            prompt = q + " Answer in one sentence using lowercase letters only."
+            answer = a.lower()
+            constraints = [{"type": "lowercase"}, {"type": "exact_sentences", "n": 1}]
+        if not check_constraints(answer, constraints):
+            return None
+        return _conv(prompt, answer), {
+            "verifier": "compositional",
+            "subtype": "logic_constraint",
+            "base_verifier": "logic_solver",
+            "expected": base_meta.get("expected", ""),
+            "constraints": constraints,
+        }
+    if kind == 2:
+        out = _code_fixed_catalog(rng) if rng.random() < 0.4 else _coding_candidate(rng)
+        if out is None:
+            return None
+        prompt, answer, base_meta = out
+        prompt = prompt + " Return only a fenced Python code block and no explanation."
+        constraints = [{"type": "starts_with", "phrase": "```python"},
+                       {"type": "ends_with", "phrase": "```"}]
+        if not check_constraints(answer, constraints):
+            return None
+        meta = dict(base_meta)
+        meta.update({
+            "verifier": "compositional",
+            "subtype": "code_constraint",
+            "base_verifier": base_meta.get("verifier", "unit_tests"),
+            "constraints": constraints,
+        })
+        return _conv(prompt, answer), meta
+    # kind == 3: summarization with explicit format + key-fact constraints
+    passage, summary, key_facts, summary_family = _summary_candidate(rng)
+    metrics = summary_metrics(passage, summary)
+    if metrics["sentence_count"] > 2 or metrics["word_count"] < 12:
+        return None
+    if metrics["compression_ratio"] > 0.55 or metrics["copy_fraction"] > 0.45:
+        return None
+    if not summary_key_facts_present(summary, key_facts):
+        return None
+    n_sent = metrics["sentence_count"]
+    word_limit = max(18, ((metrics["word_count"] + 4) // 5) * 5)
+    prompt = (f"Summarize the passage in exactly {n_sent} sentence{'s' if n_sent != 1 else ''} "
+              f"and {word_limit} words or fewer. Preserve names, places, and key numbers.\n\n{passage}")
+    constraints = [{"type": "exact_sentences", "n": n_sent},
+                   {"type": "max_words", "n": word_limit}]
+    if not check_constraints(summary, constraints):
+        return None
+    return _conv(prompt, summary), {
+        "verifier": "compositional",
+        "subtype": "summary_constraint",
+        "base_verifier": "summary_metrics",
+        "family": "comp_summary_" + summary_family,
+        "constraints": constraints,
+        "metrics": metrics,
+        "sentence_limit": n_sent,
+        "key_facts": key_facts,
+    }
+
+
+def _iter_compositional(seed, limit):
+    rng = random.Random(seed * 1069 + 59)
+    attempts = 0
+    max_attempts = max(6000, limit * 60)
+    produced = 0
+    raw_target = max(limit * 4, 1000)
+    while produced < raw_target and attempts < max_attempts:
+        attempts += 1
+        out = _compositional_candidate(rng)
         if out is None:
             continue
         conv, meta = out

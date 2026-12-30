@@ -5,7 +5,7 @@ import random
 import subprocess
 import torch
 
-from conversations import USER_TOKEN, ASSISTANT_TOKEN, END_TURN, END_CONVERSATION, apply_system_prompt
+from conversations import ASSISTANT_TOKEN, END_TURN, END_CONVERSATION, apply_system_prompt, render_turn
 
 
 EVAL_CONVERSATIONS = [
@@ -40,10 +40,8 @@ def build_prompt(conv):
         content = (msg.get("content") or "").strip()
         if not content:
             continue
-        if role == "user":
-            parts.append(f"{USER_TOKEN}\n{content}{END_TURN}")
-        elif role == "assistant":
-            parts.append(f"{ASSISTANT_TOKEN}\n{content}{END_TURN}")
+        if role in ("user", "assistant"):
+            parts.append(render_turn(role, content))
     if conv and conv[-1].get("role") == "user":
         parts.append(f"{ASSISTANT_TOKEN}\n")
     return "\n\n".join(parts)
@@ -86,10 +84,6 @@ def decode_safe_ids(tokenizer, ids, invalid_fallback=""):
             except Exception:
                 parts.append(invalid_fallback.format(tid=tid))
         return "".join(parts)
-
-
-def _decode_safe(tokenizer, ids):
-    return decode_safe_ids(tokenizer, ids)
 
 
 def avg_repetition(samples):
@@ -175,7 +169,7 @@ def generate_samples(
             )
         full_ids = out[0].tolist()
         gen_ids = full_ids[len(ids):]
-        text = _decode_safe(tokenizer, full_ids)
+        text = decode_safe_ids(tokenizer, full_ids)
         pos = text.rfind(marker)
         if pos >= 0:
             text = text[pos + len(marker):]

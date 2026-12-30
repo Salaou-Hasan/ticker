@@ -6,10 +6,12 @@ node_modules/
 dashboard/dist/
 dashboard/node_modules/
 kaggle_kernel/
+_tools/
+tools/v22_ckpt/
+tools/bin/
 *.pt
 *.bin
 metrics.json
-_tools/
 _tunnel*/
 _tunnel_url.txt
 _*.log

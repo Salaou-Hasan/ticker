@@ -15,12 +15,17 @@ import math
 import os
 import re
 import statistics
+import sys
 import time
 import zlib
 from collections import Counter
 
-import torch
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "core"))
+from script_utils import BENCHMARKS_DIR, ensure_repo_on_path, stable_seed  # noqa: E402
+ensure_repo_on_path()
 
+import torch
 from chat_inference import load_model_weights
 from conversations import ASSISTANT_TOKEN, END_CONVERSATION, END_TURN, USER_TOKEN, apply_system_prompt, encode_conversation, format_conversation
 from evaluation import build_prompt, decode_safe_ids, repetition_ratio
@@ -121,11 +126,6 @@ TRAINER_EVAL_CONFIG = {
     "stop_token_ids": {END_TURN_ID},
     "seed_base": 1337,
 }
-
-
-def stable_seed(prompt_id, base):
-    h = int.from_bytes(hashlib.blake2b(prompt_id.encode(), digest_size=4).digest(), "big")
-    return (base + h) % (2**31 - 1)
 
 
 def seed_all(seed):
@@ -719,7 +719,7 @@ def main():
     ap.add_argument("--skip-diagnostics", action="store_true")
     args = ap.parse_args()
 
-    eval_data = json.load(open("eval_prompts.json", encoding="utf-8"))
+    eval_data = json.load(open(BENCHMARKS_DIR / "eval_prompts.json", encoding="utf-8"))
     prompts = eval_data["prompts"][:args.limit] if args.limit else eval_data["prompts"]
     tok = ConversationalTokenizer()
     device = "cuda" if torch.cuda.is_available() else "cpu"

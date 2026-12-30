@@ -22,13 +22,18 @@ import sys
 import threading
 import time
 
-from history_store import archive_run, load_archive
-from telemetry import build_run_payload, write_json_atomic
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(_ROOT, "core"))
+from script_utils import DASHBOARD_DIR, ensure_repo_on_path  # noqa: E402
+ensure_repo_on_path()
+
+from history_store import archive_run, load_archive  # noqa: E402
+from telemetry import build_run_payload, write_json_atomic  # noqa: E402
 
 KERNEL = os.environ.get("KAGGLE_KERNEL", "witherunin/chatbot-from-scratch-kaggle")
 OUT = os.environ.get("LIVE_METRICS_FILE", "metrics.json")
-HISTORY_OUT = os.environ.get("LIVE_HISTORY_FILE") or os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "dashboard", "public", "history.json"
+HISTORY_OUT = os.environ.get("LIVE_HISTORY_FILE") or str(
+    DASHBOARD_DIR / "public" / "history.json"
 )
 
 STAGE_ORDER = {"pretrain_512": 0, "pretrain_1024": 1, "pretrain_cont": 2, "sft": 3}
@@ -216,15 +221,19 @@ def kaggle_cmd():
     return [sys.executable, "-m", "kaggle"]
 
 
+def _snapshot_unlocked():
+    return {
+        "meta": dict(state["meta"]),
+        "history": list(state["history"]),
+        "latest": state.get("latest"),
+        "best_val": state.get("best_val"),
+        "samples": state.get("samples"),
+    }
+
+
 def _snapshot_state():
     with state_lock:
-        return {
-            "meta": dict(state["meta"]),
-            "history": list(state["history"]),
-            "latest": state.get("latest"),
-            "best_val": state.get("best_val"),
-            "samples": state.get("samples"),
-        }
+        return _snapshot_unlocked()
 
 
 def archive_current():
@@ -419,13 +428,7 @@ def _handle_live_meta(new_meta):
 
 
 def _snapshot_state_locked():
-    return {
-        "meta": dict(state["meta"]),
-        "history": list(state["history"]),
-        "latest": state.get("latest"),
-        "best_val": state.get("best_val"),
-        "samples": state.get("samples"),
-    }
+    return _snapshot_unlocked()
 
 
 def _handle_metric(line, is_done, skip_stage):

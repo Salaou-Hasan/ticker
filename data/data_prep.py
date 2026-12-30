@@ -25,6 +25,66 @@ def _is_val_key(key, seed=cfg.SEED, val_fraction=cfg.VAL_FRACTION):
     h = hashlib.blake2b(kb, digest_size=8, key=int(seed).to_bytes(8, "little")).digest()
     return (int.from_bytes(h, "little") % 10000) < int(round(val_fraction * 10000))
 
+
+def _family_rank_hash(category, family, seed):
+    return int.from_bytes(
+        hashlib.blake2b(
+            f"family-rank:{category}:{family}:{seed}".encode("utf-8"), digest_size=8
+        ).digest(),
+        "little",
+    )
+
+
+def _select_family_holdout(
+    category,
+    family_counts,
+    seed=cfg.SEED,
+    fraction=None,
+    max_family_fraction=0.22,
+    max_total_fraction=0.18,
+):
+    """Choose whole generator families for validation without removing a huge family.
+
+    ``family_counts`` maps family name to unique example count. Families are
+    visited in a deterministic hash order; small families are accumulated until
+    roughly ``fraction`` of the category is held out. A single coarse family may
+    be selected when it is below ``max_total_fraction``; giant combinatorial
+    families are skipped so OOD validation does not accidentally remove most of
+    a category's training data.
+    """
+    fraction = cfg.SFT_FAMILY_HOLDOUT_FRACTION if fraction is None else fraction
+    if isinstance(family_counts, dict):
+        counts = {str(f): int(n) for f, n in family_counts.items() if f and int(n) > 0}
+    else:
+        counts = {str(f): 1 for f in family_counts if f}
+    total = sum(counts.values())
+    if total <= 0 or fraction <= 0:
+        return set()
+
+    eligible = {f: n for f, n in counts.items() if n / total <= max_family_fraction}
+    pool = eligible or counts
+    ordered = sorted(pool, key=lambda f: (_family_rank_hash(category, f, seed), f))
+
+    held = set()
+    held_size = 0
+    for family in ordered:
+        size = counts[family]
+        if held and held_size / total >= fraction:
+            break
+        if held and (held_size + size) / total > max_total_fraction:
+            continue
+        if not held and size / total > max_total_fraction:
+            continue
+        held.add(family)
+        held_size += size
+
+    if not held:
+        # Last resort: choose the smallest family, with hash/name tie-breaks.
+        family = min(counts, key=lambda f: (counts[f], _family_rank_hash(category, f, seed), f))
+        held = {family}
+    return held
+
+
 def _open_pair(tok, train_dir, val_dir, loss_mode, cache_cfg, prefix, domain, write_masks):
     kw = dict(config=cache_cfg, domain=domain, shard_size=cfg.CACHE_SHARD_TOKENS, write_masks=write_masks)
     # Check whether both sides already match the current fingerprint.
@@ -316,6 +376,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
         "targeted_sources": [list(x) for x in cfg.TARGETED_SFT_SOURCES],
         "targeted_max_repeat": cfg.TARGETED_SFT_MAX_REPEAT,
         "broad_chat_share": cfg.SFT_BROAD_CHAT_SHARE,
+        "family_holdout_fraction": cfg.SFT_FAMILY_HOLDOUT_FRACTION,
         "system_prompt": SYSTEM_PROMPT,
         "benchmark_hygiene": True,
     }
@@ -334,7 +395,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
     seen_single_prompt = set()
     curated_prompts = set()
     stats = {"sources": {}, "train_tokens": 0, "val_tokens": 0, "dropped_long": 0,
-             "duplicates": 0, "benchmark_filtered": 0}
+             "duplicates": 0, "benchmark_filtered": 0, "family_holdout": {}}
 
     def _conv_key(conv):
         return "\n".join(f"{m['role']}:{_norm_text(m['content'])}" for m in conv)
@@ -573,7 +634,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
     except Exception as e:
         print("ultrachat skipped:", e, flush=True)
 
-    # --- Targeted verified sources (sft_mix_v6) ---
+    # --- Targeted verified sources (sft_mix_v7) ---
     broad_tokens = stats["train_tokens"] + stats["val_tokens"]
     targeted_shares = sum(share for _, share, _ in cfg.TARGETED_SFT_SOURCES)
     targeted_budget = _targeted_budget(broad_tokens, cfg.TARGETED_SFT_SOURCES, cfg.SFT_BROAD_CHAT_SHARE)
@@ -583,7 +644,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
         tc0 = time.time()
         kept = []
         benchmark_filtered = 0
-        for conv, _meta in targeted_sft.iter_targeted(category, limit, seed=seed, with_meta=True):
+        for conv, meta in targeted_sft.iter_targeted(category, limit, seed=seed, with_meta=True):
             if bench_refs is not None and targeted_sft.contamination_reason(conv, bench_refs):
                 stats["benchmark_filtered"] += 1
                 benchmark_filtered += 1
@@ -602,19 +663,30 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
                     continue
                 seen_single_prompt.add(pkey)
             seen_conv.add(key)
-            kept.append((cleaned, pkey))
+            family = (meta or {}).get("family") or targeted_sft._template_family(category, cleaned, meta or {})
+            kept.append((cleaned, pkey, family))
         enc = list(encode_conversations_batch(
-            [apply_system_prompt(c) for c, _ in kept], tok, "assistant_only", batch_size=128
+            [apply_system_prompt(c) for c, _pkey, _family in kept], tok, "assistant_only", batch_size=128
         )) if kept else []
         items = []
         unique_tokens = 0
-        for (cleaned, pkey), (ids, mask) in zip(kept, enc):
+        for (cleaned, pkey, family), (ids, mask) in zip(kept, enc):
             L = len(ids)
             if L < 16 or L > cfg.SFT_MAX_CONV_TOKENS:
                 stats["dropped_long"] += 1
                 continue
-            items.append((pkey, ids, mask, L))
+            items.append((pkey, family, ids, mask, L))
             unique_tokens += L
+        family_counts = {}
+        for _pkey, family, _ids, _mask, L in items:
+            family_counts[family] = family_counts.get(family, 0) + 1
+        heldout_families = _select_family_holdout(category, family_counts, seed=seed)
+        heldout_examples = sum(count for fam, count in family_counts.items() if fam in heldout_families)
+        stats["family_holdout"][category] = {
+            "families": sorted(heldout_families),
+            "family_count": len(family_counts),
+            "heldout_examples": heldout_examples,
+        }
         target_tokens = targeted_budget * (share / targeted_shares) if targeted_shares else 0.0
         reps = _targeted_repeat_count(unique_tokens, target_tokens, cfg.TARGETED_SFT_MAX_REPEAT)
         src = stats["sources"].setdefault(category, {"convs": 0, "tokens": 0})
@@ -623,18 +695,27 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
         src["repeats"] = reps
         src["target_share"] = share
         src["benchmark_filtered"] = benchmark_filtered
-        for pkey, ids, mask, L in items:
-            is_val = _is_val_key("prompt:" + pkey, seed, val_fraction) and (pkey not in curated_prompts)
-            for _ in range(reps):
-                if is_val:
-                    vw.add(ids, mask)
-                    stats["val_tokens"] += L
-                else:
+        src["family_count"] = len(family_counts)
+        src["heldout_families"] = sorted(heldout_families)
+        for pkey, family, ids, mask, L in items:
+            family_val = family in heldout_families
+            prompt_val = _is_val_key("prompt:" + pkey, seed, val_fraction) and (pkey not in curated_prompts)
+            is_val = family_val or prompt_val
+            if is_val:
+                # Validation examples are evaluated once; repeating them only
+                # inflates val loss weighting and steals training tokens.
+                vw.add(ids, mask)
+                stats["val_tokens"] += L
+                src["convs"] += 1
+                src["tokens"] += L
+            else:
+                for _ in range(reps):
                     tw.add(ids, mask)
                     stats["train_tokens"] += L
-            src["convs"] += reps
-            src["tokens"] += L * reps
-        print(f"targeted {category}: {len(items)} unique, repeat x{reps}, "
+                src["convs"] += reps
+                src["tokens"] += L * reps
+        print(f"targeted {category}: {len(items)} unique, {len(family_counts)} families, "
+              f"{len(heldout_families)} held out, repeat x{reps}, "
               f"{src['tokens']/1e6:.2f}M tokens, filtered {benchmark_filtered} ({time.time()-tc0:.1f}s)", flush=True)
 
     total_tokens = max(1, stats["train_tokens"] + stats["val_tokens"])
@@ -655,6 +736,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
     stats["val_tokens_final"] = len(val_ds)
     print("SFT source shares:", {k: round(v * 100, 2) for k, v in sorted(shares_out.items(), key=lambda kv: -kv[1])}, flush=True)
     print("SFT cache built:", stats, f"({time.time()-t0:.1f}s)", flush=True)
+    return stats
 
 def prepare_caches(
     pretrain_train_dir,

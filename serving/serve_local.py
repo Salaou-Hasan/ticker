@@ -3,15 +3,21 @@ import os
 import sys
 import time
 
-from chat_inference import ChatSession, resolve_checkpoint
-from conversations import SYSTEM_PROMPT
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(_ROOT, "core"))
+from script_utils import ensure_repo_on_path  # noqa: E402
+ensure_repo_on_path()
+
+from chat_inference import ChatSession, resolve_checkpoint  # noqa: E402
+from conversations import SYSTEM_PROMPT  # noqa: E402
 
 
 def _default_ckpt():
     for name in ("Ticker_V21_best.pt", "best.pt", "models/best.pt"):
-        if os.path.exists(name) and os.path.getsize(name) > 0:
-            return name
-    return "best.pt"
+        resolved = resolve_checkpoint(name)
+        if resolved != name and os.path.exists(resolved) and os.path.getsize(resolved) > 0:
+            return resolved
+    return resolve_checkpoint("best.pt")
 
 
 def _build_parser():

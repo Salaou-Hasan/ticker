@@ -14,6 +14,17 @@ SYSTEM_PROMPT = (
 )
 
 
+def render_turn(role, content):
+    """Render one non-empty turn in the canonical conversational template."""
+    if role == "user":
+        token = USER_TOKEN
+    elif role == "assistant":
+        token = ASSISTANT_TOKEN
+    else:
+        raise ValueError(f"Unsupported role: {role}")
+    return f"{token}\n{content}{END_TURN}"
+
+
 def apply_system_prompt(messages, system_prompt=SYSTEM_PROMPT):
     """Prepend a system prompt to the first user turn, once.
 
@@ -54,12 +65,7 @@ def format_conversation(messages: List[Dict[str, str]]) -> str:
         content = (msg.get("content") or "").strip()
         if not content:
             continue
-        if role == "user":
-            turns.append(f"{USER_TOKEN}\n{content}{END_TURN}")
-        elif role == "assistant":
-            turns.append(f"{ASSISTANT_TOKEN}\n{content}{END_TURN}")
-        else:
-            raise ValueError(f"Unsupported role: {role}")
+        turns.append(render_turn(role, content))
     if not turns:
         return END_CONVERSATION
     return "\n\n".join(turns) + END_CONVERSATION
@@ -160,12 +166,7 @@ def encode_conversation(messages, tokenizer, loss_mode="all_tokens"):
         content = (msg.get("content") or "").strip()
         if not content:
             continue
-        if role == "user":
-            segments.append((f"{USER_TOKEN}\n{content}{END_TURN}", "user"))
-        elif role == "assistant":
-            segments.append((f"{ASSISTANT_TOKEN}\n{content}{END_TURN}", "assistant"))
-        else:
-            raise ValueError(f"Unsupported role: {role}")
+        segments.append((render_turn(role, content), role))
 
     token_ids: List[int] = []
     roles: List[str] = []  # "user", "assistant", "neutral"

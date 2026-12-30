@@ -1,8 +1,106 @@
 import math
+import os
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
+
+
+def _env_flag(name, default=False):
+    raw = os.environ.get(name)
+    if raw is None:
+        return bool(default)
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+# Opt-in T4 speed levers. Defaults preserve the existing training math and
+# kernel paths so older checkpoints/notebooks behave identically.
+FUSED_QKV = _env_flag("TICKER_FUSED_QKV", False)
+FUSED_GATE_UP = _env_flag("TICKER_FUSED_GATE_UP", False)
+CACHE_CE_CAST = _env_flag("TICKER_CACHE_CE_CAST", False)
+LIGER_CHUNK_MEM_CONST = int(os.environ.get("TICKER_LIGER_CHUNK_MEM_CONST", "16"))
+LIGER_ACCUM_DTYPE_NAME = os.environ.get("TICKER_LIGER_ACCUM_DTYPE", "fp32").strip().lower()
+
+
+def _resolve_accum_dtype(value):
+    if value is None or isinstance(value, torch.dtype):
+        return value
+    name = str(value).strip().lower()
+    if name in ("none", "param", "input"):
+        return None
+    if name in ("fp16", "float16", "half"):
+        return torch.float16
+    if name in ("bf16", "bfloat16"):
+        return torch.bfloat16
+    return torch.float32
+
+
+LIGER_ACCUM_DTYPE = _resolve_accum_dtype(LIGER_ACCUM_DTYPE_NAME)
+
+
+def configure_speed(cfg_dict=None):
+    """Apply optional speed settings from a config dict (or keep env defaults)."""
+    global FUSED_QKV, FUSED_GATE_UP, CACHE_CE_CAST
+    global LIGER_CHUNK_MEM_CONST, LIGER_ACCUM_DTYPE
+    cfg_dict = cfg_dict or {}
+    if "fused_qkv" in cfg_dict:
+        FUSED_QKV = bool(cfg_dict["fused_qkv"])
+    if "fused_gate_up" in cfg_dict:
+        FUSED_GATE_UP = bool(cfg_dict["fused_gate_up"])
+    if "cache_ce_cast" in cfg_dict:
+        CACHE_CE_CAST = bool(cfg_dict["cache_ce_cast"])
+    if "liger_chunk_mem_const" in cfg_dict:
+        LIGER_CHUNK_MEM_CONST = max(1, int(cfg_dict["liger_chunk_mem_const"]))
+    if "liger_accum_dtype" in cfg_dict:
+        LIGER_ACCUM_DTYPE = _resolve_accum_dtype(cfg_dict["liger_accum_dtype"])
+    reset_ce_weight_cache()
+
+
+_CE_WEIGHT_CAST_CACHE = None
+
+
+def reset_ce_weight_cache():
+    """Drop the cached fp16 lm_head copy (called once per optimizer step)."""
+    global _CE_WEIGHT_CAST_CACHE
+    _CE_WEIGHT_CAST_CACHE = None
+
+
+class _CachedCastWeight(torch.autograd.Function):
+    """Return a pre-cast CE weight while routing gradients to the master weight."""
+
+    @staticmethod
+    def forward(ctx, weight, cast_weight):
+        ctx.weight_dtype = weight.dtype
+        return cast_weight
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        return grad_output.to(ctx.weight_dtype), None
+
+
+def _ce_weight_for_dtype(weight, compute_dtype):
+    """Cast the LM head for fused CE, optionally reusing one copy per step."""
+    if weight.dtype == compute_dtype:
+        return weight
+    if not CACHE_CE_CAST:
+        return weight.to(compute_dtype)
+    global _CE_WEIGHT_CAST_CACHE
+    cache = _CE_WEIGHT_CAST_CACHE
+    version = getattr(weight, "_version", None)
+    if (
+        cache is None
+        or cache[0] is not weight
+        or cache[1] != version
+        or cache[2].dtype != compute_dtype
+        or cache[2].device != weight.device
+    ):
+        cast = weight.detach().to(compute_dtype).contiguous()
+        _CE_WEIGHT_CAST_CACHE = (weight, version, cast)
+    else:
+        cast = cache[2]
+    if torch.is_grad_enabled():
+        return _CachedCastWeight.apply(weight, cast)
+    return cast
 
 
 try:
@@ -90,7 +188,7 @@ class LinearCEBackend:
             compute_dtype = e.dtype if e.dtype in (torch.float16, torch.bfloat16) else torch.float32
         if e.dtype != compute_dtype:
             e = e.to(compute_dtype)
-        w = weight.to(compute_dtype) if weight.dtype != compute_dtype else weight
+        w = _ce_weight_for_dtype(weight, compute_dtype)
         if not torch.is_grad_enabled():
             e = e.detach()
             w = w.detach()
@@ -223,7 +321,7 @@ def _liger_linear_cross_entropy(e, w, t):
         "sum",  # reduction
         None,  # softcap
         False,  # return_z_loss
-        torch.float32,  # accum_dtype
+        LIGER_ACCUM_DTYPE,  # accum_dtype
         False,  # use_token_scaling
         False,  # return_token_accuracy
         False,  # return_predicted_tokens
@@ -356,6 +454,12 @@ class SwiGLU(nn.Module):
         self.w2._residual_proj = True
 
     def forward(self, x):
+        if FUSED_GATE_UP:
+            # Single gate+up GEMM reads x once and doubles N (better T4 tile
+            # efficiency); autograd/optimizer still see w1 and w3 separately.
+            gate_up = F.linear(x, torch.cat((self.w1.weight, self.w3.weight), dim=0))
+            gate, up = gate_up.chunk(2, dim=-1)
+            return self.w2(F.silu(gate) * up)
         return self.w2(F.silu(self.w1(x)) * self.w3(x))
 
 
@@ -387,9 +491,18 @@ class GQA(nn.Module):
         if position_ids is None and pos_offset + T > self.cos.shape[0]:
             raise ValueError(f"Sequence position {pos_offset + T} exceeds max_seq {self.cos.shape[0]}")
 
-        q = self.q(x).view(B, T, self.n_head, self.head_dim).transpose(1, 2)
-        k = self.k(x).view(B, T, self.n_kv_head, self.head_dim).transpose(1, 2)
-        v = self.v(x).view(B, T, self.n_kv_head, self.head_dim).transpose(1, 2)
+        if FUSED_QKV:
+            qkv = F.linear(x, torch.cat((self.q.weight, self.k.weight, self.v.weight), dim=0))
+            q_dim = self.n_head * self.head_dim
+            kv_dim = self.n_kv_head * self.head_dim
+            q, k, v = torch.split(qkv, (q_dim, kv_dim, kv_dim), dim=-1)
+        else:
+            q = self.q(x)
+            k = self.k(x)
+            v = self.v(x)
+        q = q.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
+        k = k.view(B, T, self.n_kv_head, self.head_dim).transpose(1, 2)
+        v = v.view(B, T, self.n_kv_head, self.head_dim).transpose(1, 2)
 
         if self.q_norm is not None:
             q = self.q_norm(q)

@@ -8,31 +8,19 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-sys.path.insert(0, os.path.dirname(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "core"))
+from script_utils import BENCHMARKS_DIR, DASHBOARD_DIR, ensure_repo_on_path  # noqa: E402
+ensure_repo_on_path()
 
-
-def _resolve_checkpoint(path):
-    candidates = [
-        path,
-        os.path.join("models", path),
-        "eval_artifacts/kaggle_output/best.pt",
-        "models/best_pretrain.pt",
-    ]
-    for c in candidates:
-        if c and os.path.exists(c) and os.path.getsize(c) > 0:
-            return c
-    return path
-
+from chat_inference import resolve_checkpoint  # noqa: E402
 
 METRICS_FILE = os.environ.get("METRICS_FILE", "metrics.json")
 HISTORY_FILE = os.environ.get(
     "HISTORY_FILE",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard", "public", "history.json"),
+    str(DASHBOARD_DIR / "public" / "history.json"),
 )
-BENCHMARK_DIR = os.environ.get(
-    "BENCHMARK_DIR",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "benchmarks"),
-)
+BENCHMARK_DIR = os.environ.get("BENCHMARK_DIR", str(BENCHMARKS_DIR))
 BENCHMARK_FILE = os.environ.get(
     "BENCHMARK_FILE",
     os.path.join(BENCHMARK_DIR, "evaluation_summary.json"),
@@ -40,7 +28,7 @@ BENCHMARK_FILE = os.environ.get(
 BENCHMARK_RESULTS_FILE = os.path.join(BENCHMARK_DIR, "results.jsonl")
 BENCHMARK_QUESTIONS_FILE = os.path.join(BENCHMARK_DIR, "benchmark.jsonl")
 
-CKPT = _resolve_checkpoint(os.environ.get("CKPT", "best.pt"))
+CKPT = resolve_checkpoint(os.environ.get("CKPT", "best.pt"))
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 # Optional token for non-public read endpoints when exposed via a tunnel.

@@ -7,7 +7,6 @@ tokenizer; model weights and training code are never modified.
 
 import argparse
 import csv
-import hashlib
 import json
 import os
 import subprocess
@@ -19,7 +18,9 @@ from datetime import datetime, timezone
 import torch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "core"))
+from script_utils import ensure_repo_on_path, load_jsonl, mean, percentile, sha256_file, stable_seed  # noqa: E402
+ensure_repo_on_path()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from benchmark_data import DOMAIN_NAMES  # noqa: E402
@@ -47,33 +48,14 @@ METHOD_LABELS = {
 }
 
 
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(8 * 1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def stable_seed(item_id, base):
-    h = int.from_bytes(hashlib.blake2b(item_id.encode(), digest_size=4).digest(), "big")
-    return (base + h) % (2**31 - 1)
-
-
 def seed_all(seed):
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
 
 
-def load_questions(path):
-    rows = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                rows.append(json.loads(line))
-    return rows
+# Benchmark question files are ordinary JSONL; keep the historical name for CLI/tests.
+load_questions = load_jsonl
 
 
 def build_messages(item):
@@ -86,6 +68,7 @@ def build_messages(item):
 
 def generate_one(session, item, seed):
     messages = build_messages(item)
+    prompt_text = session.encode_prompt(messages)
     ids = session.prompt_ids(messages)
     max_seq = session.model.max_seq
     prompt_truncated = len(ids) > max_seq
@@ -139,19 +122,6 @@ def generate_one(session, item, seed):
         "response": response,
         "info": info,
     }
-
-
-def percentile(values, p):
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = max(0, min(len(ordered) - 1, int(round((p / 100.0) * (len(ordered) - 1)))))
-    return ordered[idx]
-
-
-def mean(values):
-    vals = [float(v) for v in values if v is not None]
-    return sum(vals) / len(vals) if vals else 0.0
 
 
 def domain_stats(rows):

@@ -14,8 +14,9 @@ import sys
 from fractions import Fraction
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "core"))
+from script_utils import ensure_repo_on_path  # noqa: E402
+ensure_repo_on_path()
 
 import config as cfg  # noqa: E402
 import targeted_sft as targeted  # noqa: E402
@@ -92,6 +93,9 @@ def verify_summarization(conv, meta):
     summary = conv[-1]["content"]
     metrics = targeted.summary_metrics(passage, summary)
     limit = int(meta.get("sentence_limit", 3))
+    key_facts = meta.get("key_facts") or []
+    if key_facts and not targeted.summary_key_facts_present(summary, key_facts):
+        return False
     return (
         metrics["sentence_count"] >= 1
         and metrics["sentence_count"] <= limit
@@ -117,10 +121,40 @@ def verify_reading_comprehension(conv, meta):
     if meta.get("expected_behavior") == "not_stated":
         must = meta.get("must_include") or []
         return bool(must) and all(str(x).lower() in ans for x in must)
+    must = meta.get("must_include") or []
+    if must:
+        return all(str(x).lower() in ans for x in must)
     expected = str(meta.get("expected", "")).strip().lower()
-    if not expected or expected not in prompt.lower() or expected not in ans:
+    if not expected or expected not in ans:
+        return False
+    if not meta.get("derived") and expected not in prompt.lower():
         return False
     return True
+
+
+def verify_compositional(conv, meta):
+    subtype = meta.get("subtype", "")
+    constraints = meta.get("constraints") or []
+    if not constraints or not targeted.check_constraints(conv[-1]["content"], constraints):
+        return False
+    base = meta.get("base_verifier")
+    if subtype.startswith("math_format"):
+        expected = str(meta.get("expected", ""))
+        return bool(expected) and expected.lower() in conv[-1]["content"].lower()
+    if subtype == "logic_constraint":
+        expected = str(meta.get("expected", "")).lower()
+        return bool(expected) and expected in conv[-1]["content"].lower()
+    if subtype == "code_constraint":
+        return verify_coding_programming(conv, meta)
+    if subtype == "summary_constraint":
+        if not verify_summarization(conv, meta):
+            return False
+        return True
+    if base == "math_exact":
+        return verify_mathematics(conv, meta)
+    if base == "logic_solver":
+        return verify_logical_reasoning(conv, meta)
+    return False
 
 
 VERIFIERS = {
@@ -134,6 +168,7 @@ VERIFIERS = {
     "uncertainty_hallucination": verify_uncertainty_hallucination,
     "multi_turn_memory": verify_multi_turn_memory,
     "reading_comprehension": verify_reading_comprehension,
+    "compositional": verify_compositional,
 }
 
 

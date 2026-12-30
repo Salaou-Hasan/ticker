@@ -333,6 +333,14 @@ def seed_checkpoints(work_dir, model_version=None, ckpt_dir="", input_dir="/kagg
     print("init checkpoint checks:", checks, flush=True)
 
 
+def push_kernel(kernel_dir, kaggle_executable="kaggle"):
+    """Push a Kaggle kernel directory using the same CLI contract as launch scripts."""
+    kernel_dir = os.path.abspath(os.fspath(kernel_dir))
+    cmd = [kaggle_executable, "kernels", "push", "-p", kernel_dir]
+    print(f"=== pushing Kaggle kernel: {' '.join(cmd)} ===", flush=True)
+    subprocess.run(cmd, cwd=os.path.dirname(os.path.abspath(__file__)), check=True)
+
+
 def run_stage(cfg_path, label, work_dir, n_gpu=None, python=None):
     """Run one stage with torchrun when GPUs are present, streaming its output."""
     python = python or sys.executable

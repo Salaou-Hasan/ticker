@@ -1,22 +1,16 @@
 import argparse
-import json
 import os
 import random
+import sys
 
-import config as cfg
-from tokenizer import ConversationalTokenizer
-from data_cache import build_cache, build_text_cache
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "core"))
+from script_utils import ensure_repo_on_path, load_jsonl  # noqa: E402
+ensure_repo_on_path()
 
-
-def load_jsonl(path):
-    items = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            items.append(json.loads(line))
-    return items
+import config as cfg  # noqa: E402
+from tokenizer import ConversationalTokenizer  # noqa: E402
+from data_cache import build_cache, build_text_cache  # noqa: E402
 
 
 def main():
