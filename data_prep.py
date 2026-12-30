@@ -33,6 +33,12 @@ def _open_pair(tok, train_dir, val_dir, loss_mode, cache_cfg, prefix, domain, wr
     if probe_t.reused and probe_v.reused:
         return probe_t, probe_v, True
     del probe_t, probe_v
+    for d in (train_dir, val_dir):
+        if os.path.exists(d) and not os.access(d, os.W_OK):
+            raise RuntimeError(
+                f"Prebuilt cache at {d} does not match the current tokenizer/recipe "
+                "fingerprint and is read-only. Rebuild the cache dataset from the current code."
+            )
     # Partial/old caches: rebuild both sides cleanly so train/val stay disjoint.
     tw = open_cache_writer(train_dir, tok, loss_mode, f"{prefix}_train_v3", reuse=False, **kw)
     vw = open_cache_writer(val_dir, tok, loss_mode, f"{prefix}_val_v3", reuse=False, **kw)

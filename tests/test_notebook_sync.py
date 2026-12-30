@@ -1,9 +1,18 @@
 import json
+import shutil
 import sys
 from pathlib import Path
 
 from data_prep import _clean_conversation, _is_val_key, _pretrain_ok
-from kaggle_launch import prepare_stage_configs, seed_checkpoints, tune_stage
+from kaggle_launch import (
+    cache_root_ready,
+    find_prebuilt_cache,
+    prepare_stage_configs,
+    save_cache_dataset,
+    seed_checkpoints,
+    tune_stage,
+    write_dataset_metadata,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,6 +58,68 @@ def test_seed_checkpoints_finds_nested_kaggle_mount(tmp_path):
     (dataset_dir / "best_pretrain.pt").write_bytes(b"legacy")
     seed_checkpoints(str(work), model_version="V20", input_dir=str(mount))
     assert (work / "Ticker_V19_best_pretrain.pt").read_bytes() == b"legacy"
+
+
+def _make_fake_cache(root):
+    for sub in ("pretrain_cont_train", "pretrain_cont_val"):
+        d = Path(root) / sub
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "metadata.json").write_text("{}", encoding="utf-8")
+        (d / "shard_0000.bin").write_bytes(b"tokens")
+
+
+def test_find_prebuilt_cache_from_nested_mount(tmp_path):
+    mount = tmp_path / "input"
+    cache_root = mount / "datasets" / "owner" / "ticker-pretrain-cache" / "token_cache"
+    _make_fake_cache(cache_root)
+    found = find_prebuilt_cache(input_dir=str(mount), work_dir=str(tmp_path / "work"))
+    assert Path(found) == cache_root
+    assert cache_root_ready(found)
+    # Explicit PREBUILT_CACHE_DIR wins, including a dataset root holding token_cache/.
+    explicit = find_prebuilt_cache(prebuilt_dir=str(cache_root.parent), input_dir="")
+    assert Path(explicit) == cache_root
+
+
+def test_find_prebuilt_cache_extracts_dataset_archive(tmp_path):
+    src = tmp_path / "src" / "token_cache"
+    _make_fake_cache(src)
+    archive = Path(shutil.make_archive(str(tmp_path / "token_cache"), "tar", str(src)))
+    mount = tmp_path / "input" / "datasets" / "owner" / "ticker-pretrain-cache"
+    mount.mkdir(parents=True)
+    shutil.move(str(archive), str(mount / "token_cache.tar"))
+    work = tmp_path / "work"
+    found = find_prebuilt_cache(input_dir=str(tmp_path / "input"), work_dir=str(work))
+    assert found and cache_root_ready(found)
+    assert (Path(found) / "pretrain_cont_train" / "shard_0000.bin").read_bytes() == b"tokens"
+    # A second lookup reuses the extracted copy without reading the archive again.
+    assert find_prebuilt_cache(input_dir=str(tmp_path / "input"), work_dir=str(work)) == found
+
+
+def test_save_cache_dataset_writes_metadata(tmp_path):
+    dataset_dir = tmp_path / "ticker-pretrain-cache"
+    _make_fake_cache(dataset_dir / "token_cache")
+    meta_path = write_dataset_metadata(str(dataset_dir), "owner/ticker-pretrain-cache")
+    meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
+    assert meta["id"] == "owner/ticker-pretrain-cache"
+    assert meta["licenses"] == [{"name": "CC0-1.0"}]
+    assert save_cache_dataset(str(dataset_dir), "owner/ticker-pretrain-cache", publish=False) is False
+    assert (dataset_dir / "dataset-metadata.json").exists()
+
+
+def test_continuation_notebook_reuses_and_saves_cache():
+    nb = json.loads((ROOT / "kaggle_pretrain_cont" / "kaggle_pretrain_cont.ipynb").read_text(encoding="utf-8"))
+    source = "".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+    for cell in nb["cells"]:
+        if cell["cell_type"] != "code":
+            continue
+        lines = []
+        for ln in "".join(cell["source"]).splitlines():
+            indent = ln[:len(ln) - len(ln.lstrip())]
+            lines.append(indent + "pass" if ln.lstrip().startswith("!") else ln)
+        compile("\n".join(lines), cell["id"], "exec")
+    assert "PREBUILT_CACHE_DIR" in source
+    assert "find_prebuilt_cache" in source
+    assert "save_cache_dataset" in source
 
 
 def test_stage_tuning_and_configs_write(tmp_path):

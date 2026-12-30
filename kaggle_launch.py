@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
+import zipfile
 
 import config as cfg
 
@@ -91,6 +93,187 @@ def _attached_dirs(ckpt_dir="", input_dir="/kaggle/input"):
                 dirs.append(root)
                 seen.add(key)
     return dirs
+
+
+CONT_CACHE_SUBDIRS = ("pretrain_cont_train", "pretrain_cont_val")
+
+
+def cache_root_ready(cache_root, subdirs=CONT_CACHE_SUBDIRS):
+    """True when cache_root holds metadata.json for every cache subdir."""
+    if not cache_root:
+        return False
+    return all(os.path.isfile(os.path.join(cache_root, s, "metadata.json")) for s in subdirs)
+
+
+def _find_ready_cache_dir(base, subdirs=CONT_CACHE_SUBDIRS):
+    if not base or not os.path.exists(base) or os.path.isfile(base):
+        return ""
+    if cache_root_ready(base, subdirs):
+        return base
+    nested = os.path.join(base, "token_cache")
+    if cache_root_ready(nested, subdirs):
+        return nested
+    for root, dirs, _files in os.walk(base):
+        dirs.sort()
+        if cache_root_ready(root, subdirs):
+            return root
+    return ""
+
+
+def _archive_has_cache(archive_path, subdirs=CONT_CACHE_SUBDIRS):
+    try:
+        if zipfile.is_zipfile(archive_path):
+            with zipfile.ZipFile(archive_path) as zf:
+                names = zf.namelist()
+        elif tarfile.is_tarfile(archive_path):
+            with tarfile.open(archive_path, "r:*") as tf:
+                names = tf.getnames()
+        else:
+            return False
+    except Exception:
+        return False
+    found = {s: False for s in subdirs}
+    for name in names:
+        parts = name.replace("\\", "/").rstrip("/").split("/")
+        if len(parts) >= 2 and parts[-1] == "metadata.json" and parts[-2] in found:
+            found[parts[-2]] = True
+    return all(found.values())
+
+
+def _safe_extract(archive_path, dest):
+    base = os.path.realpath(dest)
+
+    def ok(name):
+        full = os.path.realpath(os.path.join(base, name.replace("\\", "/")))
+        return full == base or full.startswith(base + os.sep)
+
+    if zipfile.is_zipfile(archive_path):
+        with zipfile.ZipFile(archive_path) as zf:
+            members = [n for n in zf.namelist() if ok(n)]
+            zf.extractall(dest, members=members)
+    else:
+        with tarfile.open(archive_path, "r:*") as tf:
+            members = [m for m in tf.getmembers() if (m.isfile() or m.isdir()) and ok(m.name)]
+            try:
+                tf.extractall(dest, members=members, filter="data")
+            except TypeError:
+                tf.extractall(dest, members=members)
+
+
+def _extract_cache_archive(archive_path, work_dir, subdirs=CONT_CACHE_SUBDIRS):
+    if not _archive_has_cache(archive_path, subdirs):
+        return ""
+    dest = os.path.join(work_dir, "prebuilt_cache", "token_cache")
+    ready = _find_ready_cache_dir(dest, subdirs)
+    if ready:
+        return ready
+    if os.path.isdir(dest):
+        shutil.rmtree(dest)
+    os.makedirs(dest, exist_ok=True)
+    print(f"[cache] extracting prebuilt token cache archive: {archive_path}", flush=True)
+    _safe_extract(archive_path, dest)
+    return _find_ready_cache_dir(dest, subdirs)
+
+
+def find_prebuilt_cache(prebuilt_dir="", input_dir="/kaggle/input", work_dir="",
+                        subdirs=CONT_CACHE_SUBDIRS):
+    """Find a complete pre-tokenized cache from PREBUILT_CACHE_DIR or attached datasets.
+
+    Accepts a cache root, a dataset folder that holds token_cache/, or a dataset
+    archive (token_cache.tar / .zip). Archives are extracted under work_dir.
+    Returns "" when no complete cache exists.
+    """
+    bases = []
+    if prebuilt_dir:
+        bases.append(prebuilt_dir)
+    if input_dir and os.path.isdir(input_dir):
+        if not (prebuilt_dir and os.path.abspath(prebuilt_dir).startswith(os.path.abspath(input_dir))):
+            bases.append(input_dir)
+    for base in bases:
+        hit = _find_ready_cache_dir(base, subdirs)
+        if hit:
+            return hit
+    archives = []
+    for base in bases:
+        if os.path.isfile(base):
+            archives.append(base)
+            continue
+        if not os.path.isdir(base):
+            continue
+        for root, dirs, files in os.walk(base):
+            dirs.sort()
+            for fn in sorted(files):
+                if fn.lower().endswith((".tar", ".tar.gz", ".tgz", ".zip")):
+                    archives.append(os.path.join(root, fn))
+    for archive in archives:
+        hit = _extract_cache_archive(archive, work_dir or "/kaggle/working", subdirs)
+        if hit:
+            return hit
+    return ""
+
+
+def write_dataset_metadata(dataset_dir, dataset_id, title=None):
+    """Write Kaggle dataset metadata so dataset_dir can be uploaded as a dataset."""
+    os.makedirs(dataset_dir, exist_ok=True)
+    title = title or dataset_id.split("/")[-1].replace("-", " ").title()
+    meta = {"title": title[:50], "id": dataset_id, "licenses": [{"name": "CC0-1.0"}]}
+    path = os.path.join(dataset_dir, "dataset-metadata.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+    return path
+
+
+def _kaggle_credentials_available():
+    if os.environ.get("KAGGLE_API_TOKEN") or os.environ.get("KAGGLE_TOKEN"):
+        return True
+    if os.environ.get("KAGGLE_USERNAME") and os.environ.get("KAGGLE_KEY"):
+        return True
+    for path in (os.path.expanduser("~/.kaggle/access_token"), os.path.expanduser("~/.kaggle/kaggle.json")):
+        if os.path.isfile(path):
+            return True
+    return False
+
+
+def save_cache_dataset(dataset_dir, dataset_id, publish=True, message="Ticker token cache"):
+    """Mark the cache folder as a Kaggle dataset and upload it when credentials exist.
+
+    Returns True when the dataset was created or updated. Never raises: on
+    missing credentials or upload errors it prints how to publish manually.
+    """
+    try:
+        write_dataset_metadata(dataset_dir, dataset_id)
+    except Exception as e:
+        print(f"[cache] could not write dataset metadata: {e}", flush=True)
+        return False
+    if not publish:
+        return False
+    if not _kaggle_credentials_available():
+        print(f"[cache] no Kaggle API credentials; cache stays in {dataset_dir}. "
+              "Download it or save it as a dataset named " f"{dataset_id}, then attach it and set PREBUILT_CACHE_DIR.", flush=True)
+        return False
+    try:
+        from kaggle.api.kaggle_api_extended import KaggleApi
+        api = KaggleApi()
+        api.authenticate()
+    except (Exception, SystemExit) as e:
+        print(f"[cache] Kaggle authenticate failed: {e}", flush=True)
+        return False
+    try:
+        resp = api.dataset_create_new(dataset_dir, public=False, quiet=True, convert_to_csv=False, dir_mode="tar")
+        if getattr(resp, "error", None):
+            resp = api.dataset_create_version(dataset_dir, version_notes=message, quiet=True,
+                                              convert_to_csv=False, dir_mode="tar")
+        print(f"[cache] published token cache dataset: {dataset_id}", flush=True)
+        return True
+    except Exception as e:
+        try:
+            api.dataset_create_version(dataset_dir, version_notes=message, quiet=True,
+                                       convert_to_csv=False, dir_mode="tar")
+            print(f"[cache] published new version of token cache dataset: {dataset_id}", flush=True)
+            return True
+        except Exception as e2:
+            print(f"[cache] dataset upload failed ({e}; {e2}). Cache stays in {dataset_dir}.", flush=True)
+            return False
 
 
 def seed_checkpoints(work_dir, model_version=None, ckpt_dir="", input_dir="/kaggle/input"):
