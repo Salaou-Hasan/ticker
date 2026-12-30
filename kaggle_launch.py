@@ -70,14 +70,26 @@ def prepare_stage_configs(work_dir, cache_root, model_name=None, device="cpu", g
 
 
 def _attached_dirs(ckpt_dir="", input_dir="/kaggle/input"):
+    """Return dirs that hold checkpoints, walking the full mount tree.
+
+    Kaggle mounts datasets at /kaggle/input/datasets/<owner>/<dataset>/ and
+    /kaggle/input/<dataset>/ depending on the mount style, so a single
+    top-level listdir misses the files.
+    """
     dirs = []
+    seen = set()
     if ckpt_dir and os.path.isdir(ckpt_dir):
         dirs.append(ckpt_dir)
+        seen.add(os.path.normcase(os.path.abspath(ckpt_dir)))
     if input_dir and os.path.isdir(input_dir):
-        for name in sorted(os.listdir(input_dir)):
-            p = os.path.join(input_dir, name)
-            if os.path.isdir(p):
-                dirs.append(p)
+        for root, subdirs, files in os.walk(input_dir):
+            subdirs.sort()
+            if not any(f.endswith(".pt") for f in files):
+                continue
+            key = os.path.normcase(os.path.abspath(root))
+            if key not in seen:
+                dirs.append(root)
+                seen.add(key)
     return dirs
 
 

@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from data_prep import _clean_conversation, _is_val_key, _pretrain_ok
-from kaggle_launch import prepare_stage_configs, tune_stage
+from kaggle_launch import prepare_stage_configs, seed_checkpoints, tune_stage
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,6 +38,17 @@ def test_data_prep_filters_run_without_gpu():
     assert _pretrain_ok(varied)
     assert not _pretrain_ok("short")
     assert 0.0 <= float(_is_val_key("some document")) <= 1.0
+
+
+def test_seed_checkpoints_finds_nested_kaggle_mount(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    mount = tmp_path / "input"
+    dataset_dir = mount / "datasets" / "owner" / "ticker-pretrain-init"
+    dataset_dir.mkdir(parents=True)
+    (dataset_dir / "best_pretrain.pt").write_bytes(b"legacy")
+    seed_checkpoints(str(work), model_version="V20", input_dir=str(mount))
+    assert (work / "Ticker_V19_best_pretrain.pt").read_bytes() == b"legacy"
 
 
 def test_stage_tuning_and_configs_write(tmp_path):
