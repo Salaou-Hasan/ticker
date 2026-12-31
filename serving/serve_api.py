@@ -1,6 +1,7 @@
 import gzip
 import http.server
 import json
+import math
 import os
 import socketserver
 import sys
@@ -101,6 +102,72 @@ def _read_metrics_file(path):
     return payload
 
 
+def _sanitize_json_value(value):
+    """Replace non-finite floats with null so strict JSON parsers accept it."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _sanitize_json_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_json_value(v) for v in value]
+    return value
+
+
+def _compact_metric(metric):
+    """Drop null-only fields and shorten floats for dashboard transport.
+
+    Recharts/ECharts only need modest precision, and Vercel serverless
+    responses cap around 4.5 MB. Keeping full precision on disk while
+    omitting null fields and rounding to 6 significant digits keeps long
+    runs well below that limit.
+    """
+    if not isinstance(metric, dict):
+        return metric
+    out = {}
+    for key, value in metric.items():
+        if value is None:
+            continue
+        if isinstance(value, float):
+            if math.isfinite(value):
+                out[key] = float(f"{value:.6g}")
+        elif isinstance(value, list):
+            out[key] = [
+                (float(f"{item:.6g}") if math.isfinite(item) else None)
+                if isinstance(item, float) else item
+                for item in value
+            ]
+        else:
+            out[key] = value
+    return out
+
+
+def _compact_history_payload(payload):
+    payload = dict(payload)
+    history = payload.get("history")
+    if isinstance(history, list):
+        payload["history"] = [_compact_metric(item) for item in history]
+    latest = payload.get("latest")
+    if isinstance(latest, dict):
+        payload["latest"] = _compact_metric(latest)
+    for key, value in list(payload.items()):
+        if key not in ("history", "latest"):
+            payload[key] = _sanitize_json_value(value)
+    return payload
+
+
+def _compact_archive_run(run):
+    if not isinstance(run, dict):
+        return run
+    out = dict(run)
+    history = out.get("history")
+    if isinstance(history, list):
+        out["history"] = [_compact_metric(item) for item in history]
+    latest = out.get("latest")
+    if isinstance(latest, dict):
+        out["latest"] = _compact_metric(latest)
+    return _sanitize_json_value(out)
+
+
 def _read_jsonl_file(path):
     rows = []
     with open(path, encoding="utf-8") as f:
@@ -161,7 +228,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
     def _send_json(self, status, payload, extra_headers=None):
-        body = json.dumps(payload, separators=(",", ":")).encode()
+        payload = _sanitize_json_value(payload)
+        body = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode()
         encoding = None
         if len(body) > 1024 and "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
             body = gzip.compress(body, compresslevel=5)
@@ -224,6 +292,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     payload["history"] = [h for h in hist if int(h.get("step", 0)) > since]
                     payload["history_steps"] = len(hist)
                     payload["partial"] = True
+            payload = _compact_history_payload(payload)
             self._send_json(200, payload, extra_headers={"Cache-Control": "no-store"})
         elif path in ("/history", "/history/", "/history.json"):
             if not _is_authorized_request(self):
@@ -241,7 +310,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if run_id is not None:
                 payload = dict(payload)
                 payload["runs"] = [
-                    r for r in payload.get("runs", [])
+                    _compact_archive_run(r)
+                    for r in payload.get("runs", [])
                     if isinstance(r, dict) and r.get("id") == run_id
                 ]
             elif summary:

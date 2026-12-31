@@ -45,6 +45,87 @@ def test_metrics_since(tmp_path, monkeypatch):
         srv.server_close()
 
 
+def test_metrics_payload_drops_nulls_and_compacts_floats(tmp_path, monkeypatch):
+    metrics_path = tmp_path / "metrics.json"
+    metrics_path.write_text(json.dumps({
+        "status": "training",
+        "latest": {
+            "step": 2,
+            "train_loss": 1.23456789,
+            "lr": 4.392999e-05,
+            "val_loss": None,
+        },
+        "history": [
+            {"step": 1, "train_loss": 2.123456789, "lr": 4.392999e-05, "val_loss": None},
+            {"step": 2, "train_loss": 1.23456789, "lr": 4.392999e-05, "val_loss": 1.2},
+        ],
+        "best_val": 1.2,
+        "total_steps": 10,
+    }), encoding="utf-8")
+    monkeypatch.setattr(serve_api, "METRICS_FILE", str(metrics_path))
+    monkeypatch.setattr(serve_api, "CKPT", str(tmp_path / "missing.pt"))
+    monkeypatch.setattr(serve_api, "_model", None)
+    srv = serve_api.ApiServer(("127.0.0.1", 0), serve_api.Handler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics") as resp:
+            data = json.loads(resp.read().decode())
+        first = data["history"][0]
+        assert "val_loss" not in first
+        assert first["train_loss"] == 2.12346
+        assert first["lr"] == 4.393e-05
+        assert data["latest"]["train_loss"] == 1.23457
+        assert "val_loss" not in data["latest"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _reject_constant(value):
+    raise ValueError(f"non-standard JSON constant: {value}")
+
+
+def test_metrics_payload_sanitizes_nonfinite_floats_for_strict_json(tmp_path, monkeypatch):
+    metrics_path = tmp_path / "metrics.json"
+    metrics_path.write_text(json.dumps({
+        "status": "training",
+        "latest": {
+            "step": 2,
+            "train_loss": 1.25,
+            "grad_norm": float("inf"),
+        },
+        "history": [
+            {"step": 1, "train_loss": 2.0, "grad_norm": float("inf")},
+            {"step": 2, "train_loss": 1.25, "grad_norm": 0.5, "gpu_mem_gb_all": [1.0, float("nan")]},
+        ],
+        "best_val": float("inf"),
+        "total_steps": 10,
+    }), encoding="utf-8")
+    monkeypatch.setattr(serve_api, "METRICS_FILE", str(metrics_path))
+    monkeypatch.setattr(serve_api, "CKPT", str(tmp_path / "missing.pt"))
+    monkeypatch.setattr(serve_api, "_model", None)
+    srv = serve_api.ApiServer(("127.0.0.1", 0), serve_api.Handler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics") as resp:
+            raw = resp.read().decode()
+        data = json.loads(raw, parse_constant=_reject_constant)
+        assert "Infinity" not in raw
+        assert "NaN" not in raw
+        assert "grad_norm" not in data["history"][0]
+        assert "grad_norm" not in data["latest"]
+        assert data["history"][1]["grad_norm"] == 0.5
+        assert data["history"][1]["gpu_mem_gb_all"] == [1.0, None]
+        assert data["best_val"] is None
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_generate_blocks_non_localhost_host(tmp_path, monkeypatch):
     srv, port = _start_server(tmp_path, monkeypatch)
     try:

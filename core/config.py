@@ -14,7 +14,9 @@ def pad_vocab_size(n: int, multiple: int = 64) -> int:
 
 
 # Versioning
-MODEL_VERSION = "V22"
+# V22b: corrected V22 SFT rerun after the V22 verifier/holdout/mix diagnosis.
+# Preserve existing Ticker_V22_* artifacts; V22b writes Ticker_V22b_*.
+MODEL_VERSION = "V22b"
 MODEL_NAME = f"Ticker_{MODEL_VERSION}"
 # Continuation pretrain warm-start (V20 path); V22 SFT-only rebalanced run uses V20 pretrain base.
 PRETRAIN_INIT_FILE = "Ticker_V19_best_pretrain.pt"
@@ -87,10 +89,11 @@ WARMUP_STEPS = PRETRAIN_512_WARMUP_STEPS
 MAX_STEPS = PRETRAIN_512_STEPS + PRETRAIN_1024_STEPS
 
 # Stage 2: Supervised fine-tuning (multi-turn chat, assistant_only loss)
-# V22: 1.5x V21 token budget, sft_mix_v7 adds compositional cross-skill examples,
-# family-held-out validation, semantic summary key-fact checks, richer RC, and
-# more unique examples per weak domain with less catalog repetition.
-SFT_RECIPE = "sft_mix_v7"
+# V22b: corrected V22 SFT rerun with sft_mix_v8. Keeps v7's compositional
+# cross-skill examples, family-held-out validation, summary key-fact checks and
+# richer RC, but restores V21-level verified-skill budgets (coding/science/GK/
+# instruction/uncertainty/memory) and the V21 repeat ceiling for finite pools.
+SFT_RECIPE = "sft_mix_v8"
 ULTRACHAT_EXAMPLES = 250_000
 ULTRACHAT_TOKEN_BUDGET = 45_000_000
 SFT_MAX_CONV_TOKENS = 1280
@@ -98,27 +101,28 @@ SFT_CURATED_REPEATS = 200
 # Fraction of generator families held out (validation only) to measure
 # generalization to unseen templates/families instead of prompt-key memorization.
 SFT_FAMILY_HOLDOUT_FRACTION = 0.05
-# Targeted verified SFT mix (sft_mix_v7): category, share of cache, unique generation cap.
-# Shares sum to 0.77 targeted + 0.23 broad chat = 1.0. Math/logic/RC/summary get
-# larger absolute token budgets; coding/science/uncertainty/GK/memory are preserved.
+# Targeted verified SFT mix (sft_mix_v8): category, share of cache, unique generation cap.
+# Shares sum to 0.77 targeted + 0.23 broad chat = 1.0. V22b restores V21-level
+# coding/science/GK/instruction/uncertainty/memory allocations and keeps RC and
+# summarization growth moderate instead of letting them crowd out verified skills.
 TARGETED_SFT_SOURCES = (
-    ("compositional", 0.06, 40_000),
-    ("instruction_following", 0.12, 100_000),
-    ("reading_comprehension", 0.10, 40_000),
-    ("summarization", 0.08, 40_000),
-    ("mathematics", 0.10, 60_000),
+    ("compositional", 0.03, 40_000),
+    ("instruction_following", 0.14, 100_000),
+    ("reading_comprehension", 0.04, 40_000),
+    ("summarization", 0.06, 40_000),
+    ("mathematics", 0.09, 60_000),
     ("logical_reasoning", 0.09, 50_000),
-    ("coding_programming", 0.07, 60_000),
-    ("scientific_reasoning", 0.05, 50_000),
-    ("uncertainty_hallucination", 0.04, 30_000),
-    ("general_knowledge", 0.03, 40_000),
-    ("multi_turn_memory", 0.03, 24_000),
+    ("coding_programming", 0.12, 60_000),
+    ("scientific_reasoning", 0.07, 50_000),
+    ("uncertainty_hallucination", 0.05, 30_000),
+    ("general_knowledge", 0.04, 40_000),
+    ("multi_turn_memory", 0.04, 24_000),
 )
 SFT_BROAD_CHAT_SHARE = 0.23
-# Dry-run v7 cache check: cap 4 left targeted sources at ~73% of the cache
-# because several verified generators have finite unique pools. Cap 6 restores
-# the intended ~76-77% targeted share while staying below V21's cap of 8.
-TARGETED_SFT_MAX_REPEAT = 6
+# V21 used cap 8. V22 lowered it to 6, which cut finite-pool science/GK/memory
+# budgets even after shares were raised. Restore cap 8; expanded unique pools in
+# coding/RC/summary keep their repeat factors below the cap naturally.
+TARGETED_SFT_MAX_REPEAT = 8
 SFT_LEARNING_RATE = 1e-4
 SFT_MIN_LR = 1e-5
 SFT_WARMUP_STEPS = 150

@@ -18,7 +18,7 @@ training/   Kaggle/torchrun trainer and Kaggle stage/checkpoint/cache orchestrat
 serving/    Local API, terminal chat, live Kaggle-log sync, watchdog
 benchmarks/ Canonical benchmark, scoring/sandbox, benchmark data, speed benchmark
 scripts/    Notebook generators, benchmark runners, data builders, launch helpers
-kaggle/     Kaggle kernel bundles: v20_pretrain_cont/, v22_sft/, speed_bench/, init_dataset/
+kaggle/     Kaggle kernel bundles: v20_pretrain_cont/, v22_sft/, v22b_sft/, speed_bench/, init_dataset/
 checkpoints/ Local checkpoint storage (large .pt files are git-ignored)
 configs/    Generated/local configuration snapshots
 dashboard/  Next.js 16 dashboard
@@ -41,38 +41,44 @@ Key files:
 - `serving/serve_api.py` — metrics/history/benchmark API and loopback-only generation.
 - `serving/serve_local.py` — terminal chat.
 - `serving/live_sync.py` — Kaggle log bridge to `metrics.json` and dashboard history.
-- `scripts/make_kaggle_notebook.py` — generates `kaggle/v22_sft/kaggle_train.ipynb`.
-- `scripts/prepare_v22_launch.py` — stages the V20 checkpoint and prepares/uploads/pushes V22.
+- `scripts/make_kaggle_notebook.py` — generates the active SFT notebook at `kaggle/v22b_sft/kaggle_train.ipynb`.
+- `scripts/prepare_v22b_launch.py` — stages the V20 checkpoint and prepares/uploads/pushes the corrected V22b kernel; `prepare_v22_launch.py` remains for the completed V22 run.
 - `AGENTS.md` — durable architecture, workflow, cleanup, and refactor guide.
 
 ## Train on Kaggle
 
-1. Generate the V22 notebook after changing embedded source:
+1. Generate the V22b notebook after changing embedded source:
 
    ```powershell
    python scripts/make_kaggle_notebook.py
    ```
 
-2. Push `kaggle/v22_sft/` with the Kaggle CLI, or upload the generated notebook manually.
+2. Push `kaggle/v22b_sft/` with the Kaggle CLI, or upload the generated notebook manually.
 3. Settings → Accelerator → GPU T4×2. Enable Internet.
-4. Attach a dataset containing the required init checkpoint. V22 SFT starts from
+4. Attach a dataset containing the required init checkpoint. V22b SFT starts from
    `Ticker_V20_pretrain_best.pt`.
-5. Run all cells. Checkpoints are versioned as `Ticker_V22_latest/best/final.pt`;
-   V20/V21 files are not overwritten.
+5. Run all cells. Checkpoints are versioned as `Ticker_V22b_latest/best/final.pt`;
+   V22/V21/V20 files are not overwritten.
 
-For the V20 continuation kernel, use `kaggle/v20_pretrain_cont/`.
+V22 is the completed regression run (`sft_mix_v7`) and is retained under
+`kaggle/v22_sft/`; do not initialize V23 RL from its checkpoint. For the V20
+continuation kernel, use `kaggle/v20_pretrain_cont/`.
 
-### V22 launch helper
+### V22b launch helper
 
-After downloading `Ticker_V20_pretrain_best.pt`:
+After downloading `Ticker_V20_pretrain_best.pt` (or using the local
+`checkpoints/kaggle_v20_v7/` copy):
 
 ```powershell
-python scripts/prepare_v22_launch.py --ckpt path\to\Ticker_V20_pretrain_best.pt
-python scripts/prepare_v22_launch.py --ckpt path\to\Ticker_V20_pretrain_best.pt --upload --push
+python scripts/prepare_v22b_launch.py --ckpt path\to\Ticker_V20_pretrain_best.pt
+# Explicit Kaggle launch only after review:
+kaggle kernels push -p kaggle/v22b_sft
 ```
 
-The helper stages the checkpoint under `tools/v22_ckpt/`, updates
-`kaggle/v22_sft/kernel-metadata.json`, and can upload/push the kernel.
+The helper stages the checkpoint under `tools/v22b_ckpt/` and updates
+`kaggle/v22b_sft/kernel-metadata.json`. The existing
+`hasansalaou/ticker-v20-pretrain` dataset already contains the V20 best
+checkpoint; `--upload --push` is available if the dataset must be refreshed.
 
 ## Local chat and API
 
@@ -92,7 +98,7 @@ python serving/serve_api.py
 Run the Kaggle live-log bridge:
 
 ```powershell
-$env:KAGGLE_KERNEL = "hasansalaou/ticker-v22-sft"
+$env:KAGGLE_KERNEL = "hasansalaou/ticker-v22b-sft"
 python serving/live_sync.py
 ```
 
@@ -124,7 +130,7 @@ python -X utf8 scripts/dry_run_sft_cache.py
 Run the 100-question benchmark:
 
 ```powershell
-python scripts/run_benchmark.py --ckpt checkpoints/Ticker_V22_best.pt
+python scripts/run_benchmark.py --checkpoint checkpoints/Ticker_V21_best.pt
 ```
 
 ## Server deployment

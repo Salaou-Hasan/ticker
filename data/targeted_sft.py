@@ -12,6 +12,7 @@ The module uses only the Python standard library so the Kaggle notebook can
 import it directly (``data_prep.py`` does this during SFT cache construction).
 """
 
+import builtins
 import hashlib
 import itertools
 import json
@@ -829,14 +830,17 @@ _CODE_PROMPT_TEMPLATES = [
 
 
 def _run_code_tests(code, fn_name, tests):
-    safe_builtins = {k: getattr(__builtins__, k) for k in [
+    # Use the ``builtins`` module rather than ``__builtins__``: in imported
+    # modules the latter is a dict, so ``hasattr(__builtins__, name)`` would be
+    # false for every builtin and silently reject valid solutions.
+    safe_builtins = {k: getattr(builtins, k) for k in [
         "abs","all","any","bool","chr","dict","enumerate","filter","float","format",
         "frozenset","int","isinstance","issubclass","iter","len","list","map","max",
         "min","next","ord","pow","print","range","repr","reversed","round","set",
         "slice","sorted","str","sum","tuple","zip","Exception","ValueError","TypeError",
         "KeyError","IndexError","ZeroDivisionError","RuntimeError","StopIteration",
         "AssertionError","AttributeError","ArithmeticError","LookupError","True","False","None"
-    ] if hasattr(__builtins__, k)}
+    ] if hasattr(builtins, k)}
     def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
         root = (name or "").split(".")[0]
         allowed = {

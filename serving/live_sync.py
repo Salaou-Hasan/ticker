@@ -28,7 +28,7 @@ from script_utils import DASHBOARD_DIR, ensure_repo_on_path  # noqa: E402
 ensure_repo_on_path()
 
 from history_store import archive_run, load_archive  # noqa: E402
-from telemetry import build_run_payload, write_json_atomic  # noqa: E402
+from telemetry import build_run_payload, sanitize_json, write_json_atomic  # noqa: E402
 
 KERNEL = os.environ.get("KAGGLE_KERNEL", "witherunin/chatbot-from-scratch-kaggle")
 OUT = os.environ.get("LIVE_METRICS_FILE", "metrics.json")
@@ -287,9 +287,16 @@ def _handle_live_run(line):
     new_session = False
     with state_lock:
         cur_rid = state.get("run_id") or state["meta"].get("run_id")
-        if cur_rid and rid != cur_rid:
-            # A new notebook execution started. Keep the archive, start live
-            # metrics fresh instead of mixing them with a finished session.
+        cur_stage = state["meta"].get("stage")
+        line_stage = obj.get("stage")
+        stage_advanced = bool(
+            line_stage
+            and cur_stage
+            and _stage_rank(line_stage) > _stage_rank(cur_stage)
+        )
+        if (cur_rid and rid != cur_rid) or stage_advanced:
+            # A new notebook execution or stage started. Keep the archive,
+            # start live metrics fresh instead of mixing them with old data.
             new_session = True
             was_done = state.get("status") == "done" and bool(state["history"])
         else:
@@ -329,7 +336,12 @@ def _handle_live_status(s):
             return  # replayed earlier stage
         incoming_rid = s.get("run_id")
         cur_rid = state.get("run_id") or state["meta"].get("run_id")
-        if incoming_rid and incoming_rid != cur_rid:
+        stage_advanced = bool(
+            s_stage
+            and cur_stage
+            and _stage_rank(s_stage) > _stage_rank(cur_stage)
+        )
+        if (incoming_rid and incoming_rid != cur_rid) or stage_advanced:
             new_session = True
             was_done = state.get("status") == "done" and bool(state["history"])
         else:
@@ -431,7 +443,7 @@ def _snapshot_state_locked():
     return _snapshot_unlocked()
 
 
-def _handle_metric(line, is_done, skip_stage):
+def _handle_metric(line, is_done, skip_stage, allow_rewind=False):
     if skip_stage is not None:
         return False
     try:
@@ -440,6 +452,7 @@ def _handle_metric(line, is_done, skip_stage):
         return False
     if not isinstance(m, dict):
         return False
+    m = sanitize_json(m)
     bv = m.pop("best_val", None)
     new_samples = m.pop("samples", None)
     try:
@@ -453,7 +466,17 @@ def _handle_metric(line, is_done, skip_stage):
         history = state["history"]
         last_step = int(history[-1].get("step", 0)) if history else 0
         if step < last_step:
-            return False
+            if not allow_rewind:
+                return False
+            # A resumed kernel replays from its checkpoint step, which can be
+            # behind steps stored by the previous session. Drop the replaced
+            # tail and rebuild forward from this stream instead of stalling.
+            history[:] = [
+                h for h in history if int(h.get("step", 0)) < step
+            ]
+            state["latest"] = history[-1] if history else None
+            state["best_val"] = None
+            last_step = int(history[-1].get("step", 0)) if history else 0
         if bv is not None:
             state["best_val"] = bv
         if new_samples is not None:
@@ -498,6 +521,7 @@ def _handle_metric(line, is_done, skip_stage):
 def run_once():
     thread = _start_writer()
     skip_stage = None
+    rewind_pending = True
     cmd = kaggle_cmd() + ["kernels", "logs", "-f", KERNEL]
     proc = subprocess.Popen(
         cmd,
@@ -534,7 +558,12 @@ def run_once():
             if not (line.startswith("LIVE_METRIC ") or line.startswith("LIVE_DONE ")):
                 continue
             is_done = line.startswith("LIVE_DONE ")
-            if _handle_metric(line, is_done, skip_stage):
+            handled = _handle_metric(
+                line, is_done, skip_stage, allow_rewind=rewind_pending
+            )
+            if skip_stage is None:
+                rewind_pending = False
+            if handled:
                 return True
     finally:
         try:
@@ -590,7 +619,10 @@ def finalize_for_kernel(ks):
         cur_is_complete = bool(cur_hist) and not incomplete
     if status == "done" and cur_is_complete:
         archive_current()
-    if incomplete:
+    if incomplete and not cur_hist:
+        # Only fall back to an earlier completed stage when the current
+        # stage produced no metrics at all. A partial run keeps its own
+        # history so a resumed kernel can continue from it.
         if last_completed:
             use = last_completed
         else:

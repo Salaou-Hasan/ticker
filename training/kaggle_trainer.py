@@ -67,7 +67,7 @@ def main():
     from model import GPT, probe_fused_ce, ce_backend_name, ce_probe_notes
     model_mod.configure_speed(CFG)
     from evaluation import git_sha
-    from telemetry import build_run_payload
+    from telemetry import build_run_payload, sanitize_json
 
     stage = CFG.get("stage", "pretrain")
     loss_mode = CFG.get("loss_mode", "assistant_only" if stage == "sft" else "all_tokens")
@@ -401,7 +401,7 @@ def main():
             else:
                 train_chat_loss = train_loss
                 train_prose_loss = None
-            metric = {
+            metric = sanitize_json({
                 "step": step,
                 "train_loss": train_loss,
                 "train_loss_chat": train_chat_loss,
@@ -418,7 +418,7 @@ def main():
                 "avg_repetition": None,
                 "tokens_seen": int(tokens_seen),
                 "tokens_remaining": int(max(0, total_tokens - tokens_seen)),
-            }
+            })
 
             if is_eval:
                 raw.eval()
@@ -454,9 +454,11 @@ def main():
                     prose_txt = ""
                     if metric.get("val_loss_prose") is not None:
                         prose_txt = f" | prose {metric['val_loss_prose']:.4f}"
+                    gnorm = metric.get("grad_norm")
+                    gnorm_txt = f"{gnorm:.2f}" if isinstance(gnorm, (int, float)) else "nan"
                     print(
                         f"[{stage}] step {step}/{max_steps} | train {train_loss:.4f} | val {val_loss:.4f}{prose_txt} | "
-                        f"lr {lr:.2e} | gnorm {metric['grad_norm']:.2f} | "
+                        f"lr {lr:.2e} | gnorm {gnorm_txt} | "
                         f"{metric['tokens_per_sec']:.0f} tok/s | tokens {tokens_seen / 1e6:.1f}M",
                         flush=True,
                     )
@@ -471,7 +473,11 @@ def main():
                 # Attach only freshly generated samples to avoid stale-sample confusion.
                 if metric.get("samples_fresh") and latest_samples is not None and metric["val_loss"] is not None:
                     live["samples"] = latest_samples
-                print("LIVE_METRIC " + json.dumps(live, separators=(",", ":")), flush=True)
+                print(
+                    "LIVE_METRIC "
+                    + json.dumps(sanitize_json(live), separators=(",", ":"), allow_nan=False),
+                    flush=True,
+                )
                 if benchmark:
                     benchmark_stats.append((step_time, metric["tokens_per_sec"]))
                     print(
@@ -516,7 +522,11 @@ def main():
                 live["best_val"] = float(best_val) if best_val != float("inf") else None
                 if latest_samples is not None:
                     live["samples"] = latest_samples
-                print("LIVE_DONE " + json.dumps(live, separators=(",", ":")), flush=True)
+                print(
+                    "LIVE_DONE "
+                    + json.dumps(sanitize_json(live), separators=(",", ":"), allow_nan=False),
+                    flush=True,
+                )
             if not benchmark:
                 print(f"[{stage}] training done, best val loss: {best_val}", flush=True)
             saver.wait()

@@ -1,6 +1,6 @@
 # Ticker V22 SFT Plan — Generalization-First `sft_mix_v7`
 
-**Status:** implementation/config ready locally; do not launch until V20 continuation pretrain produces `Ticker_V20_pretrain_best.pt`.
+**Status:** V22 completed and benchmarked on 2026-12-31; gate missed (`0.4278` mean vs V21 `0.5417`). The corrected **V22b / `sft_mix_v8`** rerun was pushed as kernel version 1 and was `RUNNING` at 2026-12-31 20:11 UTC after explicit launch approval. The dashboard live-sync service has **not** been switched yet. See "V22 outcome and diagnosis" and "V22b corrected rerun" below.
 
 **Base checkpoint:** `Ticker_V20_pretrain_best.pt`
 
@@ -208,3 +208,137 @@ If V22 SFT still misses the gate on objectively verifiable domains, the next ste
 - V20/V21 files and Kaggle kernels are not overwritten.
 - Speed experiments remain default-off and are not part of the v7 data changes.
 - Do not push unrelated local speed changes while the V20 continuation kernel is running from GitHub master.
+
+## V22 outcome and diagnosis (2026-12-31)
+
+V22 SFT finished (`Ticker_V22_best.pt` step 3,000, val `0.683750331401825`; `Ticker_V22_final.pt` step 3,600) and was benchmarked on the canonical 100-item benchmark:
+
+- V22 best: **31 correct / 21 partial / 48 incorrect**, mean **0.4278** (accuracy 31%).
+- V21 best baseline: **40 correct / 24 partial / 36 incorrect**, mean **0.5417** (accuracy 40%).
+- Coding regressed from **6/10 correct, mean 0.725** (V21) to **0/10 correct, mean 0.200** (V22). Other regressions: GK 0.65→0.40, math 0.30→0.20, conv 0.70→0.675, science 0.50→0.47, RC accuracy 3/10→3/10 (mean 0.50→0.35), uncertainty 0.55→0.45, summary mean 0.733→0.758 (correct 1→3), instruction mean 0.458→0.475. The V22 gate is missed.
+
+### Confirmed causes
+
+1. **Verifier builtins bug introduced after V21.** `_run_code_tests` built `safe_builtins` with `getattr(__builtins__, k) ... if hasattr(__builtins__, k)`. In an imported module `__builtins__` is a `dict`, so `hasattr` was false for every builtin and the sandbox had no builtins. V21 used the full `__builtins__`. Consequently V22 silently rejected:
+   - 11 of 20 catalog functions: `is_prime`, `factorial`, `fibonacci`, `sum_digits`, `count_vowels`, `word_count`, `second_largest`, `unique_in_order`, `flatten_list`, `merge_sorted`, `average`;
+   - every generic coding family whose solution or tests called `range`, `len`, `sum`, `sorted`, `set`, `int`, etc.
+
+   V22 cache generated only 23 coding families (14 generic + 9 catalog) and 29,773 coding examples. After the local fix, 20/20 catalog functions pass and the first 5,000 generated examples already span 37 families.
+
+2. **Family holdout removed rare skill-critical families.** Deterministic family selection held out 7/23 coding families, including benchmark-aligned catalog families `is_even`, `reverse_string`, `balanced_parentheses`, `word_frequencies`, plus `code_multiply`, `code_pad`, `code_subtract`. It also held out `logic_syllogism`, `logic_sequence`, `logic_day` (3 of 5 logic families), `math_addition`, `rc_distractor`, `sum_kind_3`, `comp_code_constraint`, `if_exact_sentences_starts_with`, and several GK/science/uncertainty/memory families. The policy maximized OOD validation but removed whole capabilities from training.
+
+3. **Targeted token mix shifted away from verified skills.** Compared with V21: coding tokens 23.08M→15.73M (-31.9%; share 13.57%→6.75%), science 12.89M→9.01M (-30.1%), GK 6.38M→5.92M (-7.2%), memory 6.21M→4.71M (-24.1%), instruction share 14.99%→11.49%, while RC tokens grew +572.6% (3.64M→24.51M), summarization +166.0% (7.26M→19.30M), ultrachat +49.9% (30.05M→45.05M), and the new compositional category took 5.47% (12.74M). Validation loss is not directly comparable to V21 because V22 validation includes family-held-out examples evaluated once.
+
+### Checkpoint probe evidence
+
+Same-seed probes on held-out/rejected catalog skills: V21 best generated exact correct implementations for `factorial`, `average`, `word_count`, and `unique_in_order`; both V22 best and V22 final failed all four. V22 final also retained representative non-coding failures (GK leap year, arithmetic, RC, conversational probe), so this is not a best-vs-final checkpoint-selection issue.
+
+### Local fix applied
+
+- `data/targeted_sft.py`: `_run_code_tests` now reads safe builtins from the `builtins` module instead of `__builtins__`, preserving the restricted sandbox.
+- `tests/test_sft_v5.py`: added regression coverage for imported-module builtins, blocked unsafe imports/`open`, and 20/20 catalog acceptance.
+- Regenerated `kaggle/v22_sft/kaggle_train.ipynb`; Python suite: **100 passed**.
+
+### Required remediation before a V22 rerun
+
+1. Rebuild the SFT cache with the fixed verifier so all catalog skills and builtin-dependent generic coding families are available.
+2. Change family-holdout selection so rare skill-critical families (especially all catalog coding skills, plus small single-family logic/GK/science/math/RC skills) stay in training; keep whole-family validation where redundant families exist and retain prompt-key validation for the rest.
+3. Restore coding, science, GK, instruction, uncertainty, and memory token budgets to at least V21 levels and avoid extreme RC/summarization/compositional growth displacing verified-skill coverage.
+4. Re-run SFT under a new checkpoint prefix (do not overwrite existing `Ticker_V22_*` artifacts) and re-benchmark against V21 before any V23 RL run.
+
+Do not initialize V23 RL from current `Ticker_V22_best.pt`.
+
+## V22b corrected rerun (`sft_mix_v8`, prepared 2026-12-31)
+
+**Status:** configuration, notebook, launch helper, tests, and local checkpoint staging are complete. After explicit user approval, `kaggle kernels push -p kaggle/v22b_sft` succeeded as **kernel version 1** and `kaggle kernels status` reported `RUNNING` at 2026-12-31 20:11 UTC. The server live-sync kernel was not switched automatically.
+
+**Kernel / outputs:** `hasansalaou/ticker-v22b-sft`; `Ticker_V22b_latest.pt`, `Ticker_V22b_best.pt`, `Ticker_V22b_final.pt`. Existing V22/V21/V20 files remain untouched.
+
+### Recipe changes
+
+| Category | V22/v7 share | V22b/v8 share | Unique cap |
+|---|---:|---:|---:|
+| compositional | 6% | 3% | 40,000 |
+| instruction following | 12% | 14% | 100,000 |
+| reading comprehension | 10% | 4% | 40,000 |
+| summarization | 8% | 6% | 40,000 |
+| mathematics | 10% | 9% | 60,000 |
+| logical reasoning | 9% | 9% | 50,000 |
+| coding programming | 7% | 12% | 60,000 |
+| scientific reasoning | 5% | 7% | 50,000 |
+| uncertainty/hallucination | 4% | 5% | 30,000 |
+| general knowledge | 3% | 4% | 40,000 |
+| multi-turn memory | 3% | 4% | 24,000 |
+
+Targeted sources still sum to 77% and broad chat remains 23%. The repeat ceiling is restored from 6 to the V21 value of 8 so finite science/GK/memory pools can reach their intended budgets. RC and summarization remain larger than their V21 token totals in absolute terms because the total cache is larger, but their nominal shares no longer crowd out verified skill domains.
+
+### Family-holdout correction
+
+The final V22b policy is `v5-skill-protected-summary-only`:
+
+- **No whole-family holdout** for coding, instruction following, mathematics, logical reasoning, reading comprehension, multi-turn memory, uncertainty/hallucination, compositional examples, general knowledge, or science. In these categories each family is a distinct skill, constraint, concept, question type, fact, or scientific concept; prompt-key validation still applies.
+- Curated `code_catalog_*` families are additionally protected explicitly.
+- **Summarization** may hold out one passage/source variant because the five `sum_kind_*` families exercise the same summary skill.
+- The generic spread/high-cardinality fallbacks remain in code for future categories but are not used by the current SFT category set.
+
+This intentionally trades most family-OOD validation for skill/knowledge coverage after V22's holdout damage. The canonical benchmark, prompt-key validation, targeted probes, and later expanded held-out probes remain the generalization checks.
+
+### Local validation and staging
+
+- The V22b notebook is generated by `scripts/make_kaggle_notebook.py` into `kaggle/v22b_sft/kaggle_train.ipynb`; notebook-sync tests pass.
+- `scripts/prepare_v22b_launch.py` stages the V20 init checkpoint under `tools/v22b_ckpt/` (ignored). The existing Kaggle dataset `hasansalaou/ticker-v20-pretrain` already contains `Ticker_V20_pretrain_best.pt` at the expected 611,185,269-byte size, so a dataset upload is not required unless the checkpoint changes.
+- Final local checks: **102 Python tests passed**; `scripts/verify_targeted_sft.py --limit 200` verified **2,200/2,200** targeted examples with zero contamination.
+
+### Full cache dry run
+
+A full real-cache dry run of the `sft_mix_v8` recipe completed successfully in ~913 s. It used the same generators, decontamination, cleaning, tokenization, repeat factors, and cache writers as Kaggle; its holdout selection used the earlier `v2` policy, while the final `v5` policy removes all skill/fact-category family holdout except summary passage variants. The recipe-level result was:
+
+- **237,975,767 total tokens** = 233,993,846 train + 3,981,921 validation.
+- **36** benchmark-overlap examples filtered, **31,235** duplicates removed, **20,604** over-long conversations dropped.
+- Actual source shares: UltraChat 18.93%, instruction 14.55%, coding 10.33%, logic 10.27%, math 9.29%, summary 6.21%, uncertainty 5.34%, science 5.13%, compositional 3.76%, RC 3.60%, GK 3.41%, memory 2.93%, Alpaca 2.62%, OASST1 2.14%, Dolly 1.19%, curated 0.29%.
+- Coding produced **27,434 unique examples across 37 families** with repeat ×8 and 24.59M tokens, versus V22's 29,773 examples / 23 families / 15.73M tokens.
+
+The final summary-only family policy moves the small formerly held skill/fact families back into repeated training and leaves prompt-key validation in place; it changes split assignment only, not generation, verification, or the recipe shares above.
+
+Local staging command already run:
+
+```powershell
+python -X utf8 scripts/prepare_v22b_launch.py `
+  --ckpt checkpoints/kaggle_v20_v7/Ticker_V20_pretrain_best.pt
+```
+
+### Explicit launch sequence
+
+Do not run these until the user explicitly approves the Kaggle launch:
+
+```powershell
+# Optional only if the remote checkpoint dataset needs updating:
+python -X utf8 scripts/prepare_v22b_launch.py `
+  --ckpt checkpoints/kaggle_v20_v7/Ticker_V20_pretrain_best.pt `
+  --upload
+
+# Push/start the V22b kernel:
+kaggle kernels push -p kaggle/v22b_sft
+```
+
+After the kernel is intentionally running, point live sync at `hasansalaou/ticker-v22b-sft` using the command in `AGENTS.md`.
+
+### V22b evaluation gate
+
+Use the same canonical 100-item benchmark, system prompt, temperature 0.1, and 512-token cap. Required evidence before V23:
+
+1. Coding recovers to at least V21-level correctness (V21: 6/10 correct, mean 0.725), with the fixed catalog/generic verifier producing training examples.
+2. Science, GK, instruction, uncertainty, and memory do not regress from V21 due to token-budget restoration.
+3. RC/summary improvements from v7 are retained without the V22 crowd-out.
+4. Overall mean exceeds V22's 0.4278 and is competitive with or above V21's 0.5417.
+5. Focused probes for `factorial`, `average`, `word_count`, and `unique_in_order` pass, plus arithmetic/leap-year/RC/chat sanity probes.
+
+After downloading the V22b checkpoint, write the canonical artifacts to a versioned directory:
+
+```powershell
+python -X utf8 scripts/run_benchmark.py `
+  --checkpoint checkpoints/Ticker_V22b_best.pt `
+  --out-dir benchmarks/v22b
+```
+
+If V22b passes, use `Ticker_V22b_best.pt` as the frozen reference/init candidate for V23 planning. If it still misses verifiable-domain gates, use the V22b failure rows to decide between another SFT data correction and the conditional GRPO stage; do not initialize RL from V22.

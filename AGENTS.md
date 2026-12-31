@@ -23,7 +23,9 @@ Current model lineage:
 - V19: prior pretrain/SFT lineage; important checkpoints must remain available.
 - V20: continuation pretrain from `Ticker_V19_best_pretrain.pt` on fresh FineWeb-Edu prose; output prefix `Ticker_V20_pretrain_*`.
 - V21: prior targeted SFT (`sft_mix_v5`) from `Ticker_V20_pretrain_best.pt`; benchmark mean 54.17%.
-- V22: next SFT (`sft_mix_v7`) from `Ticker_V20_pretrain_best.pt`; configured but not launched until V20 pretrain produces its best checkpoint.
+- V22: completed SFT (`sft_mix_v7`) from `Ticker_V20_pretrain_best.pt`; benchmark mean 42.78% (31/21/48 correct/partial/incorrect), regression gate missed due to the coding-verifier builtins bug, family-holdout removal of skill-critical families, and targeted mix shift. Keep `Ticker_V22_best.pt`/`final.pt`; do not initialize V23 from current V22.
+- V22b: corrected SFT rerun (`sft_mix_v8`) from the same `Ticker_V20_pretrain_best.pt`; new `Ticker_V22b_*` prefix, skill-protected summary-only family holdout, restored verified-skill budgets, and the verifier fix. Pushed as kernel version 1 after explicit approval; status `RUNNING` at 2026-12-31 20:11 UTC. Live sync was not switched automatically.
+- V23: planned conditional verifiable-reward GRPO RL stage; paused until V22b (or another fixed SFT rerun) is benchmarked (see `docs/v23_rl_plan.md`).
 
 ## 2. Non-negotiable invariants
 
@@ -31,6 +33,7 @@ Current model lineage:
    - Never overwrite or delete `Ticker_V20_best.pt`, `Ticker_V21_best.pt`, `Ticker_V20_pretrain_best.pt`, `best_pretrain.pt`, `best.pt`, or other unique `.pt` files without explicit user approval.
    - Hash-verify duplicate checkpoint copies before deleting them.
    - V22 writes only `Ticker_V22_latest.pt`, `Ticker_V22_best.pt`, and `Ticker_V22_final.pt`.
+   - V22b writes only `Ticker_V22b_latest.pt`, `Ticker_V22b_best.pt`, and `Ticker_V22b_final.pt`; never overwrite V22/V21/V20 artifacts.
 
 2. **Architecture/cache compatibility**
    - Keep `BLOCK_SIZE = 1024` unless the user explicitly approves a context-length change.
@@ -45,7 +48,7 @@ Current model lineage:
 4. **Benchmark hygiene**
    - SFT data must be decontaminated against `benchmarks/benchmark.jsonl` using exact and 5-gram checks.
    - Never train on benchmark questions/answers.
-   - Split SFT validation by prompt key and, for targeted generators, by whole generator family.
+   - Split SFT validation by prompt key and, only where generator families are redundant variants, by whole generator family; distinct-skill and rare/catalog families stay in training.
 
 5. **Verification**
    - Targeted SFT examples must pass their category verifier before cache inclusion.
@@ -104,19 +107,22 @@ files back to flat `/kaggle/working/*.py` modules.
 - `benchmarks/speed_bench.py` — isolated T4 speed benchmark implementation.
 - `benchmarks/evaluation_summary.json`, `benchmarks/results.jsonl` — latest canonical benchmark artifacts.
 - `benchmarks/v21/` — V21 benchmark and prompt-placement A/B artifacts.
+- `benchmarks/v22/` — completed V22 benchmark artifacts and failure rows.
 - `scripts/run_benchmark.py` — local benchmark runner.
 - `scripts/run_post_sft_eval.py` — post-SFT diagnostics/ablations.
 - `scripts/verify_targeted_sft.py` — independent targeted-data verifier.
 - `scripts/build_targeted_sft.py` — writes generated JSONL category files.
 - `scripts/dry_run_sft_cache.py` — full local SFT cache dry run with compact stats.
-- `scripts/make_kaggle_notebook.py` — generates `kaggle/v22_sft/kaggle_train.ipynb`.
+- `scripts/make_kaggle_notebook.py` — generates the active SFT notebook at `kaggle/v22b_sft/kaggle_train.ipynb`.
 - `scripts/make_speed_bench_notebook.py` — generates `kaggle/speed_bench/kaggle_speed_bench.ipynb`.
-- `scripts/prepare_v22_launch.py` — stages V20 checkpoint and configures/uploads/pushes V22 kernel.
+- `scripts/prepare_v22_launch.py` — stages V20 checkpoint and configures/uploads/pushes the historical V22 kernel.
+- `scripts/prepare_v22b_launch.py` — stages V20 checkpoint and configures/uploads/pushes the corrected V22b kernel.
 
 ### Kaggle bundles
 
 - `kaggle/v20_pretrain_cont/` — active V20 continuation pretrain notebook/metadata.
-- `kaggle/v22_sft/` — generated V22 SFT notebook/metadata; this directory is gitignored for generated notebook state but is the canonical push directory.
+- `kaggle/v22_sft/` — completed historical V22 SFT notebook/metadata; retained for reproducibility.
+- `kaggle/v22b_sft/` — generated corrected V22b SFT notebook/metadata; canonical push directory for the fixed rerun.
 - `kaggle/speed_bench/` — generated speed benchmark notebook; tests assert it matches its generator.
 - `kaggle/init_dataset/` — tiny tracked dataset metadata; large checkpoint files are intentionally not tracked.
 
@@ -176,13 +182,17 @@ npm run dev
 ```powershell
 kaggle kernels status hasansalaou/ticker-v20-continuation-pretrain
 kaggle kernels status hasansalaou/ticker-v22-sft
+kaggle kernels status hasansalaou/ticker-v22b-sft
 ```
 
 ### Server live-sync kernel switch
 
+Only switch the live dashboard after the corresponding Kaggle kernel has been
+explicitly launched. For the corrected V22b run:
+
 ```bash
 ssh ticker
-sed -i 's#KAGGLE_KERNEL=.*#KAGGLE_KERNEL=hasansalaou/ticker-v22-sft#' \
+sed -i 's#KAGGLE_KERNEL=.*#KAGGLE_KERNEL=hasansalaou/ticker-v22b-sft#' \
   ~/.config/systemd/user/ticker-live-sync.service
 systemctl --user daemon-reload
 systemctl --user restart ticker-live-sync.service
@@ -198,14 +208,27 @@ systemctl --user restart ticker-live-sync.service
 - Checkpoints every 500 steps; evaluation every 250 steps.
 - Kaggle 12h limit may truncate; resume from `Ticker_V20_pretrain_latest.pt`.
 
-### V22 SFT
+### V22 SFT (completed; do not use for V23 init)
 
 - Base: `Ticker_V20_pretrain_best.pt`.
 - Recipe: `sft_mix_v7`.
 - Budget: 3,600 steps × 131,072 = 471,859,200 tokens.
 - Loss: assistant-only; prose replay every 10 microbatches.
 - Outputs: `Ticker_V22_latest.pt`, `Ticker_V22_best.pt`, `Ticker_V22_final.pt`.
-- Full design and dry-run stats: `docs/v22_sft_plan.md`.
+- Result: finished; best step 3,000 (`val 0.68375`); canonical benchmark mean **0.4278** vs V21 **0.5417**, coding **0/10**.
+- Diagnosis and required remediation: `docs/v22_sft_plan.md` ("V22 outcome and diagnosis"). Do not launch V23 RL from current V22.
+- Local verifier fix applied (`data/targeted_sft.py` uses the `builtins` module; regression tests in `tests/test_sft_v5.py`; notebook regenerated).
+
+### V22b corrected SFT rerun (launched; monitor)
+
+- Base: `Ticker_V20_pretrain_best.pt`; the existing Kaggle dataset `hasansalaou/ticker-v20-pretrain` already contains the matching 611,185,269-byte checkpoint.
+- Recipe: `sft_mix_v8`; repeat cap restored to 8; targeted share remains 77% plus 23% broad chat.
+- Holdout policy: `v5-skill-protected-summary-only` — coding/instruction/math/logic/RC/memory/uncertainty/compositional/GK/science families stay in train; only redundant summary passage variants contribute whole-family validation.
+- Budget/output schedule remains 3,600 steps × 131,072 = 471,859,200 tokens; outputs are `Ticker_V22b_latest.pt`, `Ticker_V22b_best.pt`, `Ticker_V22b_final.pt`.
+- Staging command (local only): `python -X utf8 scripts/prepare_v22b_launch.py --ckpt checkpoints/kaggle_v20_v7/Ticker_V20_pretrain_best.pt`.
+- Launch: `kaggle kernels push -p kaggle/v22b_sft` succeeded as version 1 on 2026-12-31 20:11 UTC; status was `RUNNING`. The checkpoint dataset already existed, so no upload was needed.
+- Live sync still points at the prior kernel until explicitly switched with the command above; do not switch it unless this run should drive the dashboard.
+- After completion, benchmark V22b against V21 and V22 before updating `docs/v23_rl_plan.md`.
 
 ### Evaluation
 
@@ -268,6 +291,9 @@ Do not delete without explicit approval:
 
 ## 8. Living change log
 
+- 2026-12-31: Prepared and, after explicit approval, launched the corrected V22b SFT rerun (`sft_mix_v8`, outputs `Ticker_V22b_*`): restored coding/science/GK/instruction/uncertainty/memory shares and the repeat cap to 8, reduced RC/summary/compositional crowd-out, added `scripts/prepare_v22b_launch.py` and `kaggle/v22b_sft/`, staged the V20 init checkpoint, and confirmed the remote `hasansalaou/ticker-v20-pretrain` dataset already has the matching checkpoint. Replaced V22's accumulating family holdout with `v5-skill-protected-summary-only`: distinct skill/fact categories use prompt-key validation, curated coding catalog families are explicitly protected, and only redundant summary passage variants may be whole-family held out. Regenerated the V22b and speed-bench notebooks; **102 tests passed**; targeted verification was **2,200/2,200**; a full `sft_mix_v8` cache dry run built **237,975,767 tokens** (233,993,846 train / 3,981,921 val) with coding restored to 27,434 unique examples / 37 families / 24.59M tokens. The final summary-only holdout changes split assignment only and is unit-tested. After explicit user approval, the kernel was pushed as `hasansalaou/ticker-v22b-sft` version 1 and reported `RUNNING` at 2026-12-31 20:11 UTC; no commit, deploy, or live-sync switch was performed.
+- 2026-12-31: Benchmarked V22 SFT (`0.4278` mean vs V21 `0.5417`; coding `0/10`) and diagnosed the regression: the V22 `_run_code_tests` safe-builtins check used `hasattr(__builtins__, k)` (false when `__builtins__` is a dict in an imported module), silently rejecting 11/20 catalog coding functions and builtin-dependent generic families; family holdout also removed benchmark-aligned skill families and coding/science/GK token shares fell. Fixed the verifier to use the `builtins` module, added regression tests (20/20 catalog acceptance, unsafe import/open rejection), regenerated the V22 notebook, documented the diagnosis/remediation in `docs/v22_sft_plan.md`, paused `docs/v23_rl_plan.md`, and verified the full Python suite: **100 passed**. Fixed SFT cache rebuild/rerun is not launched; do not initialize V23 from current V22.
+- 2026-12-31: Added pre-planning design doc `docs/v23_rl_plan.md` for a conditional verifiable-reward GRPO RL stage, including explicit graded repetition/truncation penalties and a V22 benchmark gate. RL is not launched and no training code changed.
 - 2026-12-30: Added `sft_mix_v7` generalization-first SFT recipe: compositional cross-skill examples, whole-family validation holdout, summary key-fact verification, richer RC/instruction templates, repeat cap 6, V22 launch/dry-run scripts, and `docs/v22_sft_plan.md`. Full local cache dry run: 232,997,571 tokens; 226,514,560 train / 6,483,011 val; 79 tests passing.
 - 2026-12-30: Deep-cleaned regenerable artifacts: removed duplicate checkpoint copies from `eval_artifacts/` and `kaggle_init_dataset/` after SHA-256 verification, removed `eval_artifacts/`, stale `kaggle_push/`, Python caches, dashboard dependencies/build output, temporary logs/screenshots, and `_tools/` scratch files while retaining `_tools/cloudflared.exe`, unique `models/best_pretrain.pt`, all root checkpoints, source, docs, tests, and benchmark data.
 - 2026-12-30: Created this root `AGENTS.md` as the maintained architecture, workflow, cleanup, and refactor guide.

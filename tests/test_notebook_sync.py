@@ -34,6 +34,17 @@ def test_notebooks_match_repo_sources():
     assert "%%writefile /kaggle/working/data_prep.py" in written
 
 
+def test_v22b_kernel_metadata_is_isolated_from_v22():
+    meta = json.loads((ROOT / "kaggle" / "v22b_sft" / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert meta["id"] == "hasansalaou/ticker-v22b-sft"
+    assert meta["title"] == "Ticker V22b SFT"
+    assert meta["code_file"] == "kaggle_train.ipynb"
+    assert meta["enable_gpu"] is True
+    assert meta["machine_shape"] == "NvidiaTeslaT4"
+    assert "hasansalaou/ticker-v20-pretrain" in meta["dataset_sources"]
+    assert (ROOT / "kaggle" / "v22b_sft" / "kaggle_train.ipynb").is_file()
+
+
 def test_data_prep_filters_run_without_gpu():
     assert _clean_conversation([
         {"role": "user", "content": "hi"},

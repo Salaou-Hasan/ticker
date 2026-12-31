@@ -5,6 +5,7 @@ shape. Keeping it here means a new field is added once and every reader
 (dashboard included) sees the same keys.
 """
 import json
+import math
 import os
 import threading
 import time
@@ -62,8 +63,25 @@ def write_text_atomic(path, text):
     raise last_err if last_err else OSError(f"could not replace {path}")
 
 
+def sanitize_json(value):
+    """Convert non-finite floats to None so output is strict JSON."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: sanitize_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [sanitize_json(v) for v in value]
+    return value
+
+
 def write_json_atomic(path, payload, ensure_ascii=True):
-    text = json.dumps(payload, separators=(",", ":"), ensure_ascii=ensure_ascii)
+    payload = sanitize_json(payload)
+    text = json.dumps(
+        payload,
+        separators=(",", ":"),
+        ensure_ascii=ensure_ascii,
+        allow_nan=False,
+    )
     write_text_atomic(path, text)
 
 

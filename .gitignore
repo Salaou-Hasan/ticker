@@ -8,6 +8,7 @@ dashboard/node_modules/
 kaggle_kernel/
 _tools/
 tools/v22_ckpt/
+tools/v22b_ckpt/
 tools/bin/
 *.pt
 *.bin

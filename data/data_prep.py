@@ -35,22 +35,74 @@ def _family_rank_hash(category, family, seed):
     )
 
 
+def _protected_family_names(category, family_counts):
+    """Explicit family names that must never be held out.
+
+    Curated coding catalog functions are one family per skill; holding any of
+    them out removes that entire skill from SFT (V22 lost 11/20 to the verifier
+    bug and another 4 to family holdout). The broader category-level policy in
+    :data:`WHOLE_FAMILY_PROTECTED_CATEGORIES` also keeps all coding families in
+    training; this explicit set makes the catalog guarantee visible at the call
+    site and in tests.
+    """
+    if category == "coding_programming":
+        return {str(f) for f in family_counts if str(f).startswith("code_catalog_")}
+    return set()
+
+
+# Coarse categories where each family is a distinct skill/question type.
+# Removing a whole family removes that capability from SFT, so these categories
+# rely on prompt-key validation instead. Whole-family OOD validation is retained
+# only where families are redundant variants of the same underlying skill.
+WHOLE_FAMILY_PROTECTED_CATEGORIES = frozenset({
+    # Each coding family/catalog function is a distinct skill. V22 showed that
+    # removing a few of them can erase benchmark-critical capabilities.
+    "coding_programming",
+    # Instruction constraint families are distinct output contracts.
+    "instruction_following",
+    # Math families are distinct concepts even when their names look related.
+    "mathematics",
+    "logical_reasoning",
+    "reading_comprehension",
+    "multi_turn_memory",
+    "uncertainty_hallucination",
+    "compositional",
+    # GK/science families are individual facts/concepts, not redundant copies
+    # of one skill; holding a family removes that knowledge from training.
+    "general_knowledge",
+    "scientific_reasoning",
+})
+
+# Summarization families are passage/source variants of the same summary skill.
+# Holding out one variant gives unseen-family validation without removing the
+# skill itself.
+REDUNDANT_PASSAGE_CATEGORIES = frozenset({"summarization"})
+
+
 def _select_family_holdout(
     category,
     family_counts,
     seed=cfg.SEED,
     fraction=None,
     max_family_fraction=0.22,
-    max_total_fraction=0.18,
+    max_total_fraction=0.15,
+    protected_families=None,
+    min_family_fraction=0.04,
+    min_families_for_holdout=12,
 ):
-    """Choose whole generator families for validation without removing a huge family.
+    """Choose redundant generator families for validation, never rare skills.
 
-    ``family_counts`` maps family name to unique example count. Families are
-    visited in a deterministic hash order; small families are accumulated until
-    roughly ``fraction`` of the category is held out. A single coarse family may
-    be selected when it is below ``max_total_fraction``; giant combinatorial
-    families are skipped so OOD validation does not accidentally remove most of
-    a category's training data.
+    ``family_counts`` maps family name to unique example count. The policy is
+    deliberately conservative after V22:
+
+    * Explicitly protected families (curated coding catalog skills) stay in
+      training.
+    * Coarse categories whose families are distinct skills or individual
+      facts/concepts (coding, instruction, math, logic, RC, memory, uncertainty,
+      compositional, GK, science) use prompt-key validation only.
+    * Redundant passage-variant categories (summarization) hold out one family.
+    * The high-cardinality/spread fallbacks are reserved for future/unclassified
+      categories and never select a rare or dominant family.
     """
     fraction = cfg.SFT_FAMILY_HOLDOUT_FRACTION if fraction is None else fraction
     if isinstance(family_counts, dict):
@@ -61,28 +113,70 @@ def _select_family_holdout(
     if total <= 0 or fraction <= 0:
         return set()
 
-    eligible = {f: n for f, n in counts.items() if n / total <= max_family_fraction}
-    pool = eligible or counts
-    ordered = sorted(pool, key=lambda f: (_family_rank_hash(category, f, seed), f))
+    protected = {str(f) for f in (protected_families or ())}
+    available = {f: n for f, n in counts.items() if f not in protected}
+    if not available:
+        return set()
 
-    held = set()
-    held_size = 0
-    for family in ordered:
-        size = counts[family]
-        if held and held_size / total >= fraction:
-            break
-        if held and (held_size + size) / total > max_total_fraction:
-            continue
-        if not held and size / total > max_total_fraction:
-            continue
-        held.add(family)
-        held_size += size
+    if category in WHOLE_FAMILY_PROTECTED_CATEGORIES:
+        return set()
 
-    if not held:
-        # Last resort: choose the smallest family, with hash/name tie-breaks.
-        family = min(counts, key=lambda f: (counts[f], _family_rank_hash(category, f, seed), f))
-        held = {family}
-    return held
+    ordered = sorted(
+        available,
+        key=lambda f: (_family_rank_hash(category, f, seed), f),
+    )
+
+    if category in REDUNDANT_PASSAGE_CATEGORIES:
+        # Passage variants are redundant; one whole family is a useful OOD set.
+        return {ordered[0]}
+
+    # General-knowledge and science families are per-fact/per-concept pools
+    # (many small families, max share under 8%); holding out up to two keeps
+    # the rest of the bank while still providing unseen-family validation.
+    spread_pool = (
+        len(available) >= 20
+        and max(available.values()) / total <= 0.08
+    )
+    if spread_pool:
+        held = set()
+        held_size = 0
+        for family in ordered:
+            if len(held) >= 2:
+                break
+            if held and held_size / total >= fraction:
+                break
+            size = counts[family]
+            if size / total > max_total_fraction:
+                continue
+            if (held_size + size) / total > max_total_fraction:
+                continue
+            held.add(family)
+            held_size += size
+        return held
+
+    # Low-cardinality coarse categories not explicitly classified above are
+    # treated as distinct skills rather than redundant templates.
+    if len(counts) < min_families_for_holdout:
+        return set()
+
+    eligible = {}
+    for family, size in available.items():
+        share = size / total
+        # Rare families can be a single small skill; dominant families are too
+        # central to remove. Keep both in training and use prompt-key val.
+        if share < min_family_fraction or share > max_total_fraction:
+            continue
+        if share > max_family_fraction:
+            continue
+        eligible[family] = size
+    if not eligible:
+        return set()
+
+    family = min(
+        eligible,
+        key=lambda f: (_family_rank_hash(category, f, seed), f),
+    )
+    return {family}
 
 
 def _open_pair(tok, train_dir, val_dir, loss_mode, cache_cfg, prefix, domain, write_masks):
@@ -377,6 +471,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
         "targeted_max_repeat": cfg.TARGETED_SFT_MAX_REPEAT,
         "broad_chat_share": cfg.SFT_BROAD_CHAT_SHARE,
         "family_holdout_fraction": cfg.SFT_FAMILY_HOLDOUT_FRACTION,
+        "family_holdout_policy": "v5-skill-protected-summary-only",
         "system_prompt": SYSTEM_PROMPT,
         "benchmark_hygiene": True,
     }
@@ -634,7 +729,7 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
     except Exception as e:
         print("ultrachat skipped:", e, flush=True)
 
-    # --- Targeted verified sources (sft_mix_v7) ---
+    # --- Targeted verified sources (recipe in cfg.SFT_RECIPE) ---
     broad_tokens = stats["train_tokens"] + stats["val_tokens"]
     targeted_shares = sum(share for _, share, _ in cfg.TARGETED_SFT_SOURCES)
     targeted_budget = _targeted_budget(broad_tokens, cfg.TARGETED_SFT_SOURCES, cfg.SFT_BROAD_CHAT_SHARE)
@@ -680,7 +775,12 @@ def prepare_sft_cache(tok, train_dir, val_dir, seed=cfg.SEED, val_fraction=cfg.V
         family_counts = {}
         for _pkey, family, _ids, _mask, L in items:
             family_counts[family] = family_counts.get(family, 0) + 1
-        heldout_families = _select_family_holdout(category, family_counts, seed=seed)
+        heldout_families = _select_family_holdout(
+            category,
+            family_counts,
+            seed=seed,
+            protected_families=_protected_family_names(category, family_counts),
+        )
         heldout_examples = sum(count for fam, count in family_counts.items() if fam in heldout_families)
         stats["family_holdout"][category] = {
             "families": sorted(heldout_families),

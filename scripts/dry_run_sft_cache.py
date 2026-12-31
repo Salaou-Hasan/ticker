@@ -1,6 +1,6 @@
 """Build the configured SFT token cache locally without training.
 
-This is the pre-Kaggle check for recipe changes such as ``sft_mix_v7``. It runs
+This is the pre-Kaggle check for recipe changes such as ``sft_mix_v8``. It runs
 the real cache builder (datasets, decontamination, tokenization, family-held-out
 validation split) into a disposable directory and prints a compact summary.
 
