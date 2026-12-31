@@ -1,6 +1,6 @@
 # Ticker V22 SFT Plan — Generalization-First `sft_mix_v7`
 
-**Status:** V22 completed and benchmarked on 2026-12-31; gate missed (`0.4278` mean vs V21 `0.5417`). The corrected **V22b / `sft_mix_v8`** rerun was pushed as kernel version 1 and was `RUNNING` at 2026-12-31 20:11 UTC after explicit launch approval. The dashboard live-sync service has **not** been switched yet. See "V22 outcome and diagnosis" and "V22b corrected rerun" below.
+**Status:** V22 completed and benchmarked on 2026-12-31; gate missed (`0.4278` mean vs V21 `0.5417`). The corrected **V22b / `sft_mix_v8`** rerun was pushed as kernel version 1 and was `RUNNING` at 2026-12-31 20:11 UTC after explicit launch approval. The dashboard live-sync service was subsequently switched to the V22b kernel after explicit request. See "V22 outcome and diagnosis" and "V22b corrected rerun" below.
 
 **Base checkpoint:** `Ticker_V20_pretrain_best.pt`
 
@@ -250,7 +250,7 @@ Do not initialize V23 RL from current `Ticker_V22_best.pt`.
 
 ## V22b corrected rerun (`sft_mix_v8`, prepared 2026-12-31)
 
-**Status:** configuration, notebook, launch helper, tests, and local checkpoint staging are complete. After explicit user approval, `kaggle kernels push -p kaggle/v22b_sft` succeeded as **kernel version 1** and `kaggle kernels status` reported `RUNNING` at 2026-12-31 20:11 UTC. The server live-sync kernel was not switched automatically.
+**Status:** configuration, notebook, launch helper, tests, and local checkpoint staging are complete. After explicit user approval, `kaggle kernels push -p kaggle/v22b_sft` succeeded as **kernel version 1** and `kaggle kernels status` reported `RUNNING` at 2026-12-31 20:11 UTC. The server live-sync kernel was switched to `hasansalaou/ticker-v22b-sft` after a separate explicit request; the service is active.
 
 **Kernel / outputs:** `hasansalaou/ticker-v22b-sft`; `Ticker_V22b_latest.pt`, `Ticker_V22b_best.pt`, `Ticker_V22b_final.pt`. Existing V22/V21/V20 files remain untouched.
 
@@ -321,7 +321,7 @@ python -X utf8 scripts/prepare_v22b_launch.py `
 kaggle kernels push -p kaggle/v22b_sft
 ```
 
-After the kernel is intentionally running, point live sync at `hasansalaou/ticker-v22b-sft` using the command in `AGENTS.md`.
+Live sync was switched to `hasansalaou/ticker-v22b-sft` after explicit request; the switch command remains in `AGENTS.md` if it must be repeated.
 
 ### V22b evaluation gate
 
