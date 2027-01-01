@@ -148,7 +148,7 @@ export default function RLDashboard({ history, latest, smoothing = 0 }: Props) {
         <Kpi label="rep4" value={nf(rep4, 3)} sub="4-gram repetition" />
         <Kpi label="KL" value={nf(kl, 4)} sub="to frozen reference" />
         <Kpi label="truncated" value={pct(truncation)} sub="hit max tokens" tone={truncation != null && truncation > 0.2 ? "bad" : undefined} />
-        <Kpi label="groups" value={`${groupsUsed}/${groupsUsed + groupsSkipped}`} sub="used / skipped zero-variance" />
+        <Kpi label="groups" value={`${groupsUsed}/${groupsUsed + groupsSkipped}`} sub="used / total · skips are unstable or zero-variance" />
         <Kpi label="eval pass" value={pct(evalPass)} sub="held-out verifier families" tone={evalPass != null && evalPass >= 0.5 ? "good" : undefined} />
       </div>
 
