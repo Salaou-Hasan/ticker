@@ -135,6 +135,42 @@ SFT_SAVE_INTERVAL = 500
 SFT_LOSS_MODE = "assistant_only"
 SFT_PROSE_REPLAY_EVERY = 10  # one prose replay microbatch per ten microbatches
 
+# V23: conditional verifiable-reward GRPO. These are preparation defaults;
+# changing them does not alter the completed V22b SFT stage config.
+RL_RECIPE = "grpo_v1"
+RL_VERSION = "V23"
+RL_INIT_FILE = "Ticker_V22b_best.pt"
+RL_REFERENCE_FILE = "Ticker_V22b_best.pt"
+RL_KERNEL_ID = "hasansalaou/ticker-v23-grpo-rl"
+RL_PROMPT_CATEGORIES = (
+    "coding_programming",
+    "mathematics",
+    "logical_reasoning",
+    "instruction_following",
+)
+RL_PROMPT_BANK_PER_CATEGORY = 2_000
+RL_FAMILY_HOLDOUT_FRACTION = 0.10
+RL_PROMPTS_PER_STEP = 4
+RL_GROUP_SIZE = 4
+RL_GROUP_SIZE_FALLBACK = 6
+RL_MAX_NEW_TOKENS_SHORT = 256
+RL_MAX_NEW_TOKENS_CODE = 384
+RL_LEARNING_RATE = 2e-5
+RL_MIN_LR = 2e-6
+RL_WARMUP_STEPS = 50
+RL_KL_COEF = 0.04
+RL_PPO_CLIP = 0.20
+RL_GRAD_CLIP = 1.0
+RL_ROLLOUT_TEMPERATURE = 0.85
+RL_ROLLOUT_TOP_P = 0.95
+RL_ROLLOUT_REPETITION_PENALTY = 1.03
+RL_EVAL_INTERVAL = 100
+RL_SAVE_INTERVAL = 200
+RL_PILOT_STEPS = 100
+RL_MAX_STEPS = 1_500
+RL_REWARD_PENALTY_CAP = 0.40
+RL_REPLAY_SFT_SHARE = 0.25
+
 # Data & Cache
 MAX_TOKENS = PRETRAIN_MAX_TOKENS
 CACHE_DIR = "token_cache"

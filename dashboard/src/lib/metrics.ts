@@ -4,23 +4,59 @@ export type EvalSample = {
   repetition?: number;
 };
 
+export type RLSample = {
+  prompt: string;
+  response: string;
+  category?: string | null;
+  family?: string | null;
+  reward?: number | null;
+  verifier_score?: number | null;
+  penalty?: number | null;
+  rep4?: number | null;
+  truncated?: boolean | null;
+  advantage?: number | null;
+};
+
 export type Metric = {
   step: number;
-  train_loss: number;
+  stage?: string | null;
+  train_loss?: number | null;
   train_loss_chat?: number | null;
   train_loss_prose?: number | null;
-  val_loss: number | null;
+  val_loss?: number | null;
   val_loss_chat?: number | null;
   val_loss_prose?: number | null;
   avg_repetition?: number | null;
-  lr: number;
-  grad_norm: number;
-  step_time: number;
-  tokens_per_sec: number;
-  gpu_mem_gb: number;
+  lr?: number | null;
+  grad_norm?: number | null;
+  step_time?: number | null;
+  tokens_per_sec?: number | null;
+  gpu_mem_gb?: number | null;
   gpu_mem_gb_all?: number[];
   tokens_seen?: number | null;
   tokens_remaining?: number | null;
+
+  // V23 GRPO / verifiable-reward fields.
+  reward_mean?: number | null;
+  reward_verify_mean?: number | null;
+  rep_penalty_mean?: number | null;
+  rep4_mean?: number | null;
+  pass_rate?: number | null;
+  truncation_rate?: number | null;
+  kl?: number | null;
+  loss?: number | null;
+  groups_used?: number | null;
+  groups_skipped?: number | null;
+  group_size?: number | null;
+  prompts_per_step?: number | null;
+  eval_pass_rate?: number | null;
+  eval_verifier_mean?: number | null;
+  eval_reward_mean?: number | null;
+  eval_penalty_mean?: number | null;
+  eval_rep4_mean?: number | null;
+  eval_truncation_rate?: number | null;
+  eval_n?: number | null;
+  rl_samples?: RLSample[] | null;
 };
 
 export type MetricsResponse = {

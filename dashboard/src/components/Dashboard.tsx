@@ -163,6 +163,10 @@ export default function Dashboard() {
   const status = data?.status ?? (error ? "error" : "idle");
   const statusClass = statusClassOf(status, Boolean(data), error);
   const latestStep = latest?.step ?? data?.step ?? null;
+  const isRL =
+    latest?.stage === "rl_grpo" ||
+    latest?.reward_mean != null ||
+    history.some((m) => m.stage === "rl_grpo" || m.reward_mean != null);
 
   // ETA: remaining steps x average observed step time.
   const totalSteps = data?.total_steps ?? null;
@@ -174,7 +178,7 @@ export default function Dashboard() {
   const recentStepTimes = history
     .slice(-5)
     .map((m) => m.step_time)
-    .filter((v) => typeof v === "number" && v > 0);
+    .filter((v): v is number => typeof v === "number" && v > 0);
   const avgStepTime =
     recentStepTimes.length > 0
       ? recentStepTimes.reduce((a, b) => a + b, 0) / recentStepTimes.length
@@ -194,6 +198,7 @@ export default function Dashboard() {
   const tabs = [
     { id: "overview", label: "overview" },
     { id: "metrics", label: "metrics" },
+    ...(isRL ? [{ id: "rl", label: "RL" }] : []),
     { id: "steps", label: "steps" },
   ];
 

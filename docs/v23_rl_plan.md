@@ -1,11 +1,15 @@
 # Ticker V23 RL Stage Plan — Verifiable-Reward GRPO
 
-**Status:** pre-planning design; **V22b benchmark complete, RL launch still paused pending an explicit decision**. V22 SFT scored mean `0.4278`; the corrected V22b / `sft_mix_v8` run scored mean `0.5335` / accuracy `0.39` (`39/22/39`), nearly recovering V21 (`0.5417` / `0.40`). Coding recovered to `6/10` correct, mean `0.700`, but math (`2/10`, mean `0.20`), logic (`3/10`, mean `0.30`), and coding edge cases remain weak. Do **not** initialize from `Ticker_V22_best.pt`; the only SFT base/reference candidate is `checkpoints/kaggle_v22b_output/Ticker_V22b_best.pt`. Before RL implementation/launch, choose between a small targeted SFT edge-case repair and proceeding to GRPO; the remaining verifiable-domain gaps preserve the RL rationale.
+**Status:** first V23 GRPO pilot launched after the V22b benchmark; the 100-step pilot is running on Kaggle kernel `hasansalaou/ticker-v23-grpo-rl`. V22 SFT scored mean `0.4278`; the corrected V22b / `sft_mix_v8` run scored mean `0.5335` / accuracy `0.39` (`39/22/39`), nearly recovering V21 (`0.5417` / `0.40`). Coding recovered to `6/10` correct, mean `0.700`, but math (`2/10`, mean `0.20`), logic (`3/10`, mean `0.30`), and coding edge cases remain weak. The RL init/reference is `checkpoints/kaggle_v22b_output/Ticker_V22b_best.pt`; do **not** initialize from `Ticker_V22_best.pt`.
+
+**Landed preparation slice:** `data/rl_prompts.py` (decontaminated family-split prompt bank), `data/targeted_verify.py` (shared verifiers plus partial coding scores), `training/rl_rewards.py` (graded repetition penalty, reward shaping, group advantages), `training/grpo_losses.py` (masked PPO/KL helpers), `training/grpo_trainer.py` (single-GPU pilot rollout/update loop with resume/checkpointing and scored `rl_samples` telemetry), `scripts/dry_run_rl_rewards.py`, `scripts/make_rl_notebook.py`, `kaggle/v23_rl/kaggle_grpo.ipynb`, and `tests/test_rl_core.py`. The CPU reward dry run built 200 prompts with a 100% reference-verifier pass rate; the full Python suite passes.
+
+**Pilot launch note:** kernel version 1 reached step 50 with held-out verifier pass rate `0.60` / mean reward `0.548`, then crashed while saving because `save_checkpoint` concatenated a `Path` with `.tmp`. The fix also creates parent directories, adds a per-group KL guard (`0.5`) after observed KL spikes, lowers the pilot LR override to `1e-5`, and emits scored rollout samples for the dashboard. Notebook version 2 was pushed and reported `RUNNING`; this remains a stability pilot, not the full 1,000–2,000-step run.
 
 **Base / init checkpoint:** `checkpoints/kaggle_v22b_output/Ticker_V22b_best.pt` (SHA-256 `7b412777fa4ff98c10bfd3be81a9278429980a7dbf6e7e0065f5dfbddc99b661`; never use current V22)
 **Reference policy:** frozen copy of `Ticker_V22b_best.pt` unless a further SFT repair is benchmarked first
 **Tentative version label:** `Ticker_V23` (RL stage)
-**Tentative kernel:** `hasansalaou/ticker-v23-rl`
+**Kernel:** `hasansalaou/ticker-v23-grpo-rl` (launched as the 100-step GRPO pilot)
 **Outputs:** `Ticker_V23_latest.pt`, `Ticker_V23_best.pt`, `Ticker_V23_final.pt`
 
 **Invariants:**
@@ -204,8 +208,8 @@ Failure modes to design and test against:
 ## 9. Execution sequence
 
 1. Finish and benchmark V22 SFT; decide whether RL is needed using the V22 gate. **Done:** V22 missed the gate due to the verifier builtins bug, family-holdout removal of skill-critical families, and mix shift.
-2. Train and benchmark V22b. **Done:** V22b scored `0.5335` mean / `0.39` accuracy, coding `6/10` / mean `0.700`; it recovered the V22 regression but math/logic/coding-edge gaps remain. Pending explicit approval, either run a narrow SFT repair first or freeze `Ticker_V22b_best.pt`, record reference outputs, and create the RL config/verifier/rollout/GRPO loop and notebook generator.
-3. Add unit tests for verifier wrappers, repetition penalty, group-relative advantage, benchmark decontamination, strict-JSON telemetry, and checkpoint naming.
+2. Train and benchmark V22b. **Done:** V22b scored `0.5335` mean / `0.39` accuracy, coding `6/10` / mean `0.700`; it recovered the V22 regression but math/logic/coding-edge gaps remain. The decision was to proceed with V23 GRPO preparation rather than another full SFT rerun.
+3. Build the RL core. **Partially done:** config defaults, prompt bank/decontamination/family split, shared verifier/partial coding scoring, graded repetition reward, group advantages, PPO/KL tensor helpers, CPU dry run, and unit tests are complete. Remaining: online rollout generation, old/reference log-prob collection, GRPO update loop, AdamW schedule, checkpoint/resume, telemetry/dashboard fields, and the generated V23 notebook. Add tests as each trainer component lands.
 4. Run a **100-step pilot** to measure rollout throughput, reward distribution, repetition metrics, and KL.
 5. Adjust thresholds, KL, and prompt mix based on the pilot.
 6. Push `Ticker_V23` RL kernel and monitor via live sync/dashboard; checkpoint every 100–200 steps and resume across 12h Kaggle limits.

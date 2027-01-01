@@ -1491,3 +1491,140 @@ input[type="range"]::-moz-range-thumb {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ---------- V23 GRPO / RL stage dashboard ---------- */
+
+.rl-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 20px 0 10px;
+}
+
+.rl-stats {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.rl-kpi-value { font-size: 18px; }
+.rl-tone-good { color: #86efac; }
+.rl-tone-warn { color: #fbbf24; }
+.rl-tone-bad { color: #fca5a5; }
+
+.rl-formula-card {
+  background: linear-gradient(180deg, var(--panel), var(--panel-2));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.rl-formula-title {
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 8px;
+}
+
+.rl-formula-card code {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text);
+  white-space: normal;
+}
+
+.rl-formula-card p {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.rl-charts { margin: 0; }
+
+.rl-samples-head h3,
+.rl-table-head h3 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.rl-sample-card { border-color: var(--border-2); }
+
+.rl-sample-head {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.rl-sample-titles {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rl-sample-meta {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.rl-score-badge {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+}
+
+.rl-sample-reply {
+  max-height: 280px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.rl-sample-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 13px;
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.rl-sample-stats b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.rl-tag {
+  border-radius: 999px;
+  padding: 1px 7px;
+  border: 1px solid var(--border-2);
+}
+
+.rl-tag-bad {
+  color: #fca5a5;
+  border-color: #7f1d1d;
+  background: rgba(69, 10, 10, 0.2);
+}
+
+.rl-empty { margin: 0; }
+
+.rl-table th,
+.rl-table td { white-space: nowrap; }
+
+@media (max-width: 700px) {
+  .rl-samples-grid { grid-template-columns: 1fr; }
+  .rl-formula-card code { font-size: 11px; }
+  .rl-sample-reply { max-height: 220px; }
+}
