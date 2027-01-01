@@ -24,8 +24,8 @@ Current model lineage:
 - V20: continuation pretrain from `Ticker_V19_best_pretrain.pt` on fresh FineWeb-Edu prose; output prefix `Ticker_V20_pretrain_*`.
 - V21: prior targeted SFT (`sft_mix_v5`) from `Ticker_V20_pretrain_best.pt`; benchmark mean 54.17%.
 - V22: completed SFT (`sft_mix_v7`) from `Ticker_V20_pretrain_best.pt`; benchmark mean 42.78% (31/21/48 correct/partial/incorrect), regression gate missed due to the coding-verifier builtins bug, family-holdout removal of skill-critical families, and targeted mix shift. Keep `Ticker_V22_best.pt`/`final.pt`; do not initialize V23 from current V22.
-- V22b: corrected SFT rerun (`sft_mix_v8`) from the same `Ticker_V20_pretrain_best.pt`; new `Ticker_V22b_*` prefix, skill-protected summary-only family holdout, restored verified-skill budgets, and the verifier fix. Pushed as kernel version 1 after explicit approval; status `RUNNING` at 2026-12-31 20:11 UTC. Live sync was switched to `hasansalaou/ticker-v22b-sft` after explicit request and the service is active.
-- V23: planned conditional verifiable-reward GRPO RL stage; paused until V22b (or another fixed SFT rerun) is benchmarked (see `docs/v23_rl_plan.md`).
+- V22b: corrected SFT rerun (`sft_mix_v8`) from the same `Ticker_V20_pretrain_best.pt`; new `Ticker_V22b_*` prefix, skill-protected summary-only family holdout, restored verified-skill budgets, and the verifier fix. Completed 3,600 steps and benchmarked at mean **0.5335** / accuracy **39%** (`39/22/39`), recovering nearly all of V22→V21 (V21 `0.5417` / 40%). Coding recovered to 6/10 correct, mean `0.700`; math/logic remain weak. Artifacts and benchmark are under `checkpoints/kaggle_v22b_output/` and `benchmarks/v22b/`. V22b is the only acceptable V23 SFT base candidate; do not use V22.
+- V23: planned conditional verifiable-reward GRPO RL stage; V22b benchmark is complete and V23 remains paused pending an explicit choice between a small SFT edge-case repair and GRPO launch (see `docs/v23_rl_plan.md`).
 
 ## 2. Non-negotiable invariants
 
@@ -219,16 +219,18 @@ systemctl --user restart ticker-live-sync.service
 - Diagnosis and required remediation: `docs/v22_sft_plan.md` ("V22 outcome and diagnosis"). Do not launch V23 RL from current V22.
 - Local verifier fix applied (`data/targeted_sft.py` uses the `builtins` module; regression tests in `tests/test_sft_v5.py`; notebook regenerated).
 
-### V22b corrected SFT rerun (launched; monitor)
+### V22b corrected SFT rerun (completed; benchmark pending)
 
 - Base: `Ticker_V20_pretrain_best.pt`; the existing Kaggle dataset `hasansalaou/ticker-v20-pretrain` already contains the matching 611,185,269-byte checkpoint.
 - Recipe: `sft_mix_v8`; repeat cap restored to 8; targeted share remains 77% plus 23% broad chat.
 - Holdout policy: `v5-skill-protected-summary-only` — coding/instruction/math/logic/RC/memory/uncertainty/compositional/GK/science families stay in train; only redundant summary passage variants contribute whole-family validation.
-- Budget/output schedule remains 3,600 steps × 131,072 = 471,859,200 tokens; outputs are `Ticker_V22b_latest.pt`, `Ticker_V22b_best.pt`, `Ticker_V22b_final.pt`.
-- Staging command (local only): `python -X utf8 scripts/prepare_v22b_launch.py --ckpt checkpoints/kaggle_v20_v7/Ticker_V20_pretrain_best.pt`.
-- Launch: `kaggle kernels push -p kaggle/v22b_sft` succeeded as version 1 on 2026-12-31 20:11 UTC; status was `RUNNING`. The checkpoint dataset already existed, so no upload was needed.
-- Live sync was switched to `hasansalaou/ticker-v22b-sft` after explicit request; `ticker-live-sync.service` is active. Use the command above only if it needs to be moved again.
-- After completion, benchmark V22b against V21 and V22 before updating `docs/v23_rl_plan.md`.
+- Budget/output schedule: 3,600 steps × 131,072 = 471,859,200 tokens; outputs are `Ticker_V22b_latest.pt`, `Ticker_V22b_best.pt`, `Ticker_V22b_final.pt`.
+- Kaggle version 1 completed; final cache: 236,565,861 train / 3,082,078 val tokens; coding had 27,434 unique examples / 37 families / 24.65M tokens with no coding family held out.
+- Final/best chat validation loss was `0.7385193109512329` at step 3,600; prose validation loss was `3.3876543045043945`. Validation loss is not directly comparable to V22 because the holdout policy changed.
+- Downloaded artifacts: `checkpoints/kaggle_v22b_output/Ticker_V22b_best.pt` (611,184,141 bytes), `Ticker_V22b_final.pt` (611,898,458 bytes), `Ticker_V22b_latest.pt` (1,223,190,687 bytes, full resume state), plus `metrics.json`, configs, cache metadata, and `ticker-v22b-sft.log`.
+- Live sync points at `hasansalaou/ticker-v22b-sft`; `ticker-live-sync.service` is active.
+- Benchmark result: **0.5335 mean / 39% accuracy** (`39/22/39`), vs V21 `0.5417` / 40% and V22 `0.4278` / 31%; coding **6/10 correct, mean 0.700** vs V21 `0.725`. Artifacts: `benchmarks/v22b/`.
+- Remaining gate gaps: math `2/10` mean `0.20`, logic `3/10` mean `0.30`, coding edge cases (string normalization, tuple/record handling, tie-breaking), and a 2/4 focused function probe. Decide SFT edge-case repair vs V23 GRPO before changing RL code.
 
 ### Evaluation
 
@@ -291,6 +293,7 @@ Do not delete without explicit approval:
 
 ## 8. Living change log
 
+- 2027-01-01: Downloaded completed V22b artifacts and ran the canonical 100-item benchmark into `benchmarks/v22b/`: **39/22/39 correct/partial/incorrect, accuracy 39%, mean 0.5335**, vs V21 `0.5417` / 40% and V22 `0.4278` / 31%. Coding recovered to **6/10 correct, mean 0.700** (V21 `0.725`, V22 `0.200`); instruction improved to mean `0.600`, science `0.560`, RC `0.500`, summary `0.750`; GK `0.550`, uncertainty `0.500`, conversation `0.675`; math remained `0.200` and logic `0.300`. Remaining coding failures are genuine edge-case errors (string/punctuation normalization, tuple records, tie-breaking), not the V22 verifier bug. Updated `docs/v22_sft_plan.md` and `docs/v23_rl_plan.md`; V23 implementation preparation was selected after the benchmark, with no Kaggle RL launch. Benchmark artifacts are tracked under `benchmarks/v22b/`; downloaded checkpoints remain local only.
 - 2026-12-31: Prepared and, after explicit approval, launched the corrected V22b SFT rerun (`sft_mix_v8`, outputs `Ticker_V22b_*`): restored coding/science/GK/instruction/uncertainty/memory shares and the repeat cap to 8, reduced RC/summary/compositional crowd-out, added `scripts/prepare_v22b_launch.py` and `kaggle/v22b_sft/`, staged the V20 init checkpoint, and confirmed the remote `hasansalaou/ticker-v20-pretrain` dataset already has the matching checkpoint. Replaced V22's accumulating family holdout with `v5-skill-protected-summary-only`: distinct skill/fact categories use prompt-key validation, curated coding catalog families are explicitly protected, and only redundant summary passage variants may be whole-family held out. Regenerated the V22b and speed-bench notebooks; **102 tests passed**; targeted verification was **2,200/2,200**; a full `sft_mix_v8` cache dry run built **237,975,767 tokens** (233,993,846 train / 3,981,921 val) with coding restored to 27,434 unique examples / 37 families / 24.59M tokens. The final summary-only holdout changes split assignment only and is unit-tested. After explicit user approval, the kernel was pushed as `hasansalaou/ticker-v22b-sft` version 1 and reported `RUNNING` at 2026-12-31 20:11 UTC. The V22b work was committed and pushed to `master` as `d5d8cdd`; after a separate explicit request, server live sync was switched to the V22b kernel and restarted successfully.
 - 2026-12-31: Benchmarked V22 SFT (`0.4278` mean vs V21 `0.5417`; coding `0/10`) and diagnosed the regression: the V22 `_run_code_tests` safe-builtins check used `hasattr(__builtins__, k)` (false when `__builtins__` is a dict in an imported module), silently rejecting 11/20 catalog coding functions and builtin-dependent generic families; family holdout also removed benchmark-aligned skill families and coding/science/GK token shares fell. Fixed the verifier to use the `builtins` module, added regression tests (20/20 catalog acceptance, unsafe import/open rejection), regenerated the V22 notebook, documented the diagnosis/remediation in `docs/v22_sft_plan.md`, paused `docs/v23_rl_plan.md`, and verified the full Python suite: **100 passed**. Fixed SFT cache rebuild/rerun is not launched; do not initialize V23 from current V22.
 - 2026-12-31: Added pre-planning design doc `docs/v23_rl_plan.md` for a conditional verifiable-reward GRPO RL stage, including explicit graded repetition/truncation penalties and a V22 benchmark gate. RL is not launched and no training code changed.

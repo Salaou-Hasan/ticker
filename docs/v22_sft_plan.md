@@ -1,6 +1,6 @@
 # Ticker V22 SFT Plan — Generalization-First `sft_mix_v7`
 
-**Status:** V22 completed and benchmarked on 2026-12-31; gate missed (`0.4278` mean vs V21 `0.5417`). The corrected **V22b / `sft_mix_v8`** rerun was pushed as kernel version 1 and was `RUNNING` at 2026-12-31 20:11 UTC after explicit launch approval. The dashboard live-sync service was subsequently switched to the V22b kernel after explicit request. See "V22 outcome and diagnosis" and "V22b corrected rerun" below.
+**Status:** V22 completed and benchmarked on 2026-12-31; gate missed (`0.4278` mean vs V21 `0.5417`). The corrected **V22b / `sft_mix_v8`** rerun completed and was benchmarked on 2027-01-01: mean **`0.5335`**, accuracy **39%** (`39/22/39` correct/partial/incorrect), recovering nearly all of the V22→V21 regression (V21 mean `0.5417`, accuracy 40%). Coding recovered to **6 correct / 2 partial / 2 incorrect, mean `0.700`** vs V21 `0.725`. Math/logic remain weak. See "V22b benchmark result" below.
 
 **Base checkpoint:** `Ticker_V20_pretrain_best.pt`
 
@@ -333,12 +333,59 @@ Use the same canonical 100-item benchmark, system prompt, temperature 0.1, and 5
 4. Overall mean exceeds V22's 0.4278 and is competitive with or above V21's 0.5417.
 5. Focused probes for `factorial`, `average`, `word_count`, and `unique_in_order` pass, plus arithmetic/leap-year/RC/chat sanity probes.
 
-After downloading the V22b checkpoint, write the canonical artifacts to a versioned directory:
+The benchmark was run with the downloaded checkpoint:
 
 ```powershell
 python -X utf8 scripts/run_benchmark.py `
-  --checkpoint checkpoints/Ticker_V22b_best.pt `
-  --out-dir benchmarks/v22b
+  --checkpoint checkpoints/kaggle_v22b_output/Ticker_V22b_best.pt `
+  --out-dir benchmarks/v22b --skip-fallback-copy
 ```
 
-If V22b passes, use `Ticker_V22b_best.pt` as the frozen reference/init candidate for V23 planning. If it still misses verifiable-domain gates, use the V22b failure rows to decide between another SFT data correction and the conditional GRPO stage; do not initialize RL from V22.
+### V22b benchmark result (2027-01-01)
+
+Artifacts are in `benchmarks/v22b/` (`results.jsonl`, `evaluation_summary.json`, `evaluation_report.md`, `domain_scores.csv`, run log). Checkpoint SHA-256: `7b412777fa4ff98c10bfd3be81a9278429980a7dbf6e7e0065f5dfbddc99b661`. All 100 questions ran with zero infrastructure failures.
+
+| Version | Correct / Partial / Incorrect | Accuracy | Mean score |
+|---|---:|---:|---:|
+| V21 | 40 / 24 / 36 | 0.40 | **0.5417** |
+| V22 | 31 / 21 / 48 | 0.31 | 0.4278 |
+| V22b | **39 / 22 / 39** | **0.39** | **0.5335** |
+
+Domain mean scores:
+
+| Domain | V21 | V22 | V22b | V22b C/P/I |
+|---|---:|---:|---:|---:|
+| General knowledge | 0.650 | 0.400 | 0.550 | 5 / 1 / 4 |
+| Mathematics | 0.300 | 0.200 | 0.200 | 2 / 0 / 8 |
+| Logical reasoning | 0.300 | 0.300 | 0.300 | 3 / 0 / 7 |
+| Reading comprehension | 0.500 | 0.350 | 0.500 | 3 / 4 / 3 |
+| Instruction following | 0.458 | 0.475 | **0.600** | 4 / 4 / 2 |
+| Conversation | 0.700 | 0.675 | 0.675 | 4 / 1 / 5 |
+| Coding | **0.725** | 0.200 | **0.700** | **6 / 2 / 2** |
+| Science | 0.500 | 0.470 | **0.560** | 5 / 2 / 3 |
+| Summarization | 0.733 | 0.758 | 0.750 | 2 / 8 / 0 |
+| Uncertainty | 0.550 | 0.450 | 0.500 | 5 / 0 / 5 |
+
+Coding recovered from V22's `0/10` correct / mean `0.20` to **6/10 correct / mean `0.70`**, essentially matching V21's 6/10 / `0.725`. The remaining coding failures are ordinary model errors rather than the verifier/data-drop bug:
+
+- `cube`: emitted the wrong function name (`cubed_n_1`) and returned `n * 2`.
+- `is_palindrome`: failed the phrase case because it did not remove spaces/punctuation.
+- `word_frequencies`: used `split()` and failed punctuation/hyphen cases.
+- `best_student`: treated tuple records as dictionaries and missed tie-breaking.
+
+A separate four-function probe was mixed: `factorial` and `average` were correct; `word_count` and `unique_in_order` were wrong. Thus the focused-probe gate was not fully met even though the canonical coding domain recovered.
+
+### Gate assessment and next decision
+
+V22b fixes the V22 regression: overall mean rose from `0.4278` to `0.5335`, coding recovered, instruction/science improved, and RC/summary retained their V21-or-better behavior. It is **competitive with but slightly below V21** (`-0.0082` mean, `-1` correct count), and it does not satisfy every original gate literally:
+
+- Coding correct count matches V21 (6/10), but mean is `0.700` vs `0.725` and the focused probe was only 2/4.
+- Overall mean is close to V21 but not above it.
+- Mathematics remains weak (`2/10`, mean `0.20`) and logic is unchanged (`3/10`, mean `0.30`).
+
+Therefore `Ticker_V22b_best.pt` is the correct replacement for V22 and the only sensible SFT base/reference candidate for V23. The remaining math/logic/coding-edge failures also preserve the original rationale for conditional verifiable-reward RL. Do **not** initialize from V22. Before launching V23, choose explicitly between:
+
+1. a small targeted SFT repair for coding edge cases (string normalization, tuple/record handling, tie-breaking) plus math/logic practice, then re-benchmark; or
+2. proceed to the V23 GRPO implementation/launch plan using `Ticker_V22b_best.pt` as the init/reference checkpoint.
+
+No V23 training code or launch was started by the benchmark run.

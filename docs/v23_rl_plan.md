@@ -1,9 +1,9 @@
 # Ticker V23 RL Stage Plan — Verifiable-Reward GRPO
 
-**Status:** pre-planning design; **paused after V22 gate diagnosis**. V22 SFT was benchmarked on 2026-12-31: mean `0.4278` vs V21 `0.5417`, coding `0/10` correct. The corrected V22b / `sft_mix_v8` rerun is prepared but not launched. Do **not** launch RL or initialize from current `Ticker_V22_best.pt`; wait for V22b (or another fixed SFT rebuild) to be trained and benchmarked (see `docs/v22_sft_plan.md`, "V22b corrected rerun") and confirm it restores the missing verifier-accepted coding skills and benchmark-level scores. Start RL only if the fixed SFT gate still misses on objectively verifiable domains.
+**Status:** pre-planning design; **V22b benchmark complete, RL launch still paused pending an explicit decision**. V22 SFT scored mean `0.4278`; the corrected V22b / `sft_mix_v8` run scored mean `0.5335` / accuracy `0.39` (`39/22/39`), nearly recovering V21 (`0.5417` / `0.40`). Coding recovered to `6/10` correct, mean `0.700`, but math (`2/10`, mean `0.20`), logic (`3/10`, mean `0.30`), and coding edge cases remain weak. Do **not** initialize from `Ticker_V22_best.pt`; the only SFT base/reference candidate is `checkpoints/kaggle_v22b_output/Ticker_V22b_best.pt`. Before RL implementation/launch, choose between a small targeted SFT edge-case repair and proceeding to GRPO; the remaining verifiable-domain gaps preserve the RL rationale.
 
-**Base / init checkpoint:** placeholder `Ticker_V22b_best.pt` (do not use until V22b is trained, benchmarked, and passes the fixed-SFT gate; never use current V22)
-**Reference policy:** frozen copy of the chosen fixed SFT best checkpoint
+**Base / init checkpoint:** `checkpoints/kaggle_v22b_output/Ticker_V22b_best.pt` (SHA-256 `7b412777fa4ff98c10bfd3be81a9278429980a7dbf6e7e0065f5dfbddc99b661`; never use current V22)
+**Reference policy:** frozen copy of `Ticker_V22b_best.pt` unless a further SFT repair is benchmarked first
 **Tentative version label:** `Ticker_V23` (RL stage)
 **Tentative kernel:** `hasansalaou/ticker-v23-rl`
 **Outputs:** `Ticker_V23_latest.pt`, `Ticker_V23_best.pt`, `Ticker_V23_final.pt`
@@ -19,7 +19,7 @@
 
 ## 1. Objective and trigger
 
-V22 SFT was the first verifier-backed SFT run on the V20 pretrain base, but its data pipeline regressed. RL should only begin after the corrected V22b SFT rerun is benchmarked and the weak-domain gate is still missed.
+V22 SFT was the first verifier-backed SFT run on the V20 pretrain base, but its data pipeline regressed. The corrected V22b run fixed the pipeline/coding regression and nearly matched V21 overall, yet math/logic and coding edge cases remain below the desired gate. RL is justified only after an explicit decision that another broad SFT data pass is less useful than verifiable-reward optimization; a narrow SFT edge-case repair may still be tried first.
 
 Primary RL targets, in order of expected verifier reliability:
 
@@ -203,8 +203,8 @@ Failure modes to design and test against:
 
 ## 9. Execution sequence
 
-1. Finish and benchmark V22 SFT; decide whether RL is needed using the V22 gate. **Done:** V22 missed the gate due to the verifier builtins bug, family-holdout removal of skill-critical families, and mix shift. The corrected V22b recipe and launch staging are prepared, but V22b is not launched yet.
-2. Train and benchmark V22b; only if the fixed SFT gate is still missed, freeze that best checkpoint, record reference outputs, and create the RL config/verifier/rollout/GRPO loop and notebook generator.
+1. Finish and benchmark V22 SFT; decide whether RL is needed using the V22 gate. **Done:** V22 missed the gate due to the verifier builtins bug, family-holdout removal of skill-critical families, and mix shift.
+2. Train and benchmark V22b. **Done:** V22b scored `0.5335` mean / `0.39` accuracy, coding `6/10` / mean `0.700`; it recovered the V22 regression but math/logic/coding-edge gaps remain. Pending explicit approval, either run a narrow SFT repair first or freeze `Ticker_V22b_best.pt`, record reference outputs, and create the RL config/verifier/rollout/GRPO loop and notebook generator.
 3. Add unit tests for verifier wrappers, repetition penalty, group-relative advantage, benchmark decontamination, strict-JSON telemetry, and checkpoint naming.
 4. Run a **100-step pilot** to measure rollout throughput, reward distribution, repetition metrics, and KL.
 5. Adjust thresholds, KL, and prompt mix based on the pilot.
@@ -216,5 +216,5 @@ Failure modes to design and test against:
 - No architecture or context-length changes.
 - No learned reward model in the first pass.
 - No RL on non-verifiable open-ended domains initially.
-- No launch before the corrected V22b SFT benchmark results.
+- No RL launch before an explicit post-V22b decision and approval.
 - No overwriting of V20/V21/V22/V22b checkpoints or Kaggle metadata.
