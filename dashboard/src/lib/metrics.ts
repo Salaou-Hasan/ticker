@@ -19,6 +19,7 @@ export type RLSample = {
 
 export type Metric = {
   step: number;
+  total_steps?: number | null;
   stage?: string | null;
   train_loss?: number | null;
   train_loss_chat?: number | null;

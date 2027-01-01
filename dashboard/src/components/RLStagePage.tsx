@@ -77,6 +77,8 @@ export default function RLStagePage() {
   const status = data?.status ?? (error ? "error" : "idle");
   const statusClass = statusClassOf(status, Boolean(data), error);
   const latestStep = latest?.step ?? data?.step ?? null;
+  const totalSteps =
+    data?.total_steps ?? latest?.total_steps ?? (history.length || null);
   const isRL =
     latest?.stage === "rl_grpo" ||
     latest?.reward_mean != null ||
@@ -109,7 +111,7 @@ export default function RLStagePage() {
             <div className="meta">
               <span className="k">step</span>
               <span className="v">
-                {latestStep ?? "—"} / {data?.total_steps ?? "—"}
+                {latestStep ?? "—"} / {totalSteps ?? "—"}
               </span>
             </div>
             <div className="meta">

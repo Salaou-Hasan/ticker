@@ -193,15 +193,22 @@ kaggle kernels status hasansalaou/ticker-v22b-sft
 ### Server live-sync kernel switch
 
 Only switch the live dashboard after the corresponding Kaggle kernel has been
-explicitly launched. For the corrected V22b run:
+explicitly launched. Current active kernel (V23 GRPO pilot):
 
 ```bash
 ssh ticker
-sed -i 's#KAGGLE_KERNEL=.*#KAGGLE_KERNEL=hasansalaou/ticker-v22b-sft#' \
+sed -i 's#KAGGLE_KERNEL=.*#KAGGLE_KERNEL=hasansalaou/ticker-v23-grpo-rl#' \
   ~/.config/systemd/user/ticker-live-sync.service
 systemctl --user daemon-reload
 systemctl --user restart ticker-live-sync.service
 ```
+
+The production Vercel project points at the server's durable Tailscale Funnel
+endpoint `https://ticker.tail0f60e7.ts.net/metrics` (funnel proxies
+`http://127.0.0.1:8000`), not a temporary `trycloudflare.com` tunnel. If
+`ssh ticker` fails with hostname resolution errors and `tailscale status` says
+`NoState`, start `C:\Program Files\Tailscale\tailscale-ipn.exe` on the Windows
+host; the system tray process is what brings the backend up.
 
 ## 5. Data and training workflow
 
@@ -298,6 +305,7 @@ Do not delete without explicit approval:
 
 ## 8. Living change log
 
+- 2027-01-01: Moved RL dashboard details off the SFT live view into an independent `/rl` route with its own header, polling hook, and error state; removed the top-nav `metrics`/`steps` shortcuts while keeping their sections and routes. Restored durable production metrics: started the Windows Tailscale tray process (`tailscale-ipn.exe`) to recover `ssh ticker`, switched the server `ticker-live-sync.service` to `KAGGLE_KERNEL=hasansalaou/ticker-v23-grpo-rl`, and pointed Vercel `METRICS_API_URL` at the server's Tailscale Funnel endpoint `https://ticker.tail0f60e7.ts.net/metrics` (removed the temporary `METRICS_API_TOKEN` and killed local `_tools/rl_bridge` live-sync/API/cloudflared processes). Production `/api/metrics` now serves V23 RL history directly from the server; added `latest.total_steps` fallback to the RL header.
 - 2027-01-01: Launched the first V23 GRPO pilot kernel (`hasansalaou/ticker-v23-grpo-rl`) and added a dedicated dashboard RL section. The first kernel version reached step 50 with held-out verifier pass rate `0.60` / mean reward `0.548`, then crashed in checkpoint saving because `save_checkpoint` concatenated a `Path` with `.tmp`; fixed path handling/parent creation, added a per-group KL guard (`0.5`) and pilot LR override (`1e-5`) after observed KL spikes, added scored `rl_samples` payloads, regenerated/pushed RL notebook version 2, and confirmed it was `RUNNING`. Dashboard changes add `dashboard/src/components/RLDashboard.tsx` with reward/verifier/pass/penalty/KL/truncation/group KPIs, time-series charts, scored rollout sample cards, and an RL step table; `npm run typecheck` and `npm run build` pass. Python suite remains **109 passed**. The remote live-sync kernel switch could not be completed because `ssh ticker` temporarily failed hostname resolution after the server restart; the switch command is documented above.
 - 2027-01-01: Started V23 GRPO preparation after the V22b benchmark decision. Added opt-in `RL_*` config defaults (V23 label, V22b init/reference, G=4, 4 prompts/step, LR `2e-5→2e-6`, KL `0.04`, clip `0.2`, reward penalty cap `0.40`), `data/targeted_verify.py` shared verifiers with partial coding-test scoring, `data/rl_prompts.py` decontaminated family-split prompt bank, `training/rl_rewards.py` graded repetition/reward/advantage helpers, `training/grpo_losses.py` masked PPO/KL helpers, `scripts/dry_run_rl_rewards.py`, and `tests/test_rl_core.py`. Refactored `scripts/verify_targeted_sft.py` into a thin CLI over `targeted_verify`; CPU reward dry run: 200 prompts, 177 train/23 eval, 100% reference verification, mean shaped reference reward `0.995`. Regenerated V22b/speed notebooks after config additions; full suite **109 passed**. No GRPO trainer/Kaggle RL launch yet.
 - 2027-01-01: Downloaded completed V22b artifacts and ran the canonical 100-item benchmark into `benchmarks/v22b/`: **39/22/39 correct/partial/incorrect, accuracy 39%, mean 0.5335**, vs V21 `0.5417` / 40% and V22 `0.4278` / 31%. Coding recovered to **6/10 correct, mean 0.700** (V21 `0.725`, V22 `0.200`); instruction improved to mean `0.600`, science `0.560`, RC `0.500`, summary `0.750`; GK `0.550`, uncertainty `0.500`, conversation `0.675`; math remained `0.200` and logic `0.300`. Remaining coding failures are genuine edge-case errors (string/punctuation normalization, tuple records, tie-breaking), not the V22 verifier bug. Updated `docs/v22_sft_plan.md` and `docs/v23_rl_plan.md`; V23 implementation preparation was selected after the benchmark, with no Kaggle RL launch. Benchmark artifacts are tracked under `benchmarks/v22b/`; downloaded checkpoints remain local only.
