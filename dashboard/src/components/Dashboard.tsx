@@ -163,10 +163,6 @@ export default function Dashboard() {
   const status = data?.status ?? (error ? "error" : "idle");
   const statusClass = statusClassOf(status, Boolean(data), error);
   const latestStep = latest?.step ?? data?.step ?? null;
-  const isRL =
-    latest?.stage === "rl_grpo" ||
-    latest?.reward_mean != null ||
-    history.some((m) => m.stage === "rl_grpo" || m.reward_mean != null);
 
   // ETA: remaining steps x average observed step time.
   const totalSteps = data?.total_steps ?? null;
@@ -195,12 +191,10 @@ export default function Dashboard() {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const tabs = [
-    { id: "overview", label: "overview" },
-    { id: "metrics", label: "metrics" },
-    ...(isRL ? [{ id: "rl", label: "RL" }] : []),
-    { id: "steps", label: "steps" },
-  ];
+  // The metrics charts and recent-steps table remain on the page, but their
+  // old top-nav shortcuts are intentionally hidden; the dedicated /rl route
+  // owns RL navigation.
+  const tabs = [{ id: "overview", label: "overview" }];
 
   return (
     <div className="app">
@@ -226,6 +220,7 @@ export default function Dashboard() {
               </a>
             ))}
             <a href="/benchmarks">benchmarks</a>
+            <a href="/rl">RL</a>
             <a href="/history">history</a>
             {samples.length > 0 && (
               <a

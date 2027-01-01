@@ -3,7 +3,6 @@ import { useMemo } from "react";
 import { chartDefsFor, formatGpuMemCell, statusClassOf } from "@/lib/charts";
 import { compact, lastAndDelta, nf, sci } from "@/lib/format";
 import TimeSeriesChart, { type ChartSeries } from "@/components/TimeSeriesChart";
-import RLDashboard from "@/components/RLDashboard";
 import type { Metric } from "@/lib/metrics";
 
 export type RunViewData = {
@@ -280,8 +279,6 @@ export default function RunView({
           </div>
         </div>
       </div>
-
-      <RLDashboard history={history} latest={latest} smoothing={smoothing} />
 
       {renderCharts && (
         <>

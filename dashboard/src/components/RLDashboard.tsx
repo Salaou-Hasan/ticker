@@ -11,14 +11,6 @@ type Props = {
   smoothing?: number;
 };
 
-function lastRLValue(history: Metric[], key: keyof Metric): number | null {
-  for (let i = history.length - 1; i >= 0; i--) {
-    const value = history[i]?.[key];
-    if (typeof value === "number" && Number.isFinite(value)) return value;
-  }
-  return null;
-}
-
 function pct(value: number | null | undefined, digits = 0): string {
   if (value == null || !Number.isFinite(value)) return "—";
   return `${(value * 100).toFixed(digits)}%`;
@@ -110,8 +102,16 @@ export default function RLDashboard({ history, latest, smoothing = 0 }: Props) {
   if (!isRL) return null;
 
   const current = latest ?? history[history.length - 1] ?? null;
-  const get = (key: keyof Metric) =>
-    current && typeof current[key] === "number" ? (current[key] as number) : lastRLValue(history, key);
+  const get = (key: keyof Metric): number | null => {
+    if (current && typeof current[key] === "number" && Number.isFinite(current[key] as number)) {
+      return current[key] as number;
+    }
+    for (let i = history.length - 1; i >= 0; i--) {
+      const value = history[i]?.[key];
+      if (typeof value === "number" && Number.isFinite(value)) return value;
+    }
+    return null;
+  };
 
   const reward = get("reward_mean");
   const verifier = get("reward_verify_mean");
@@ -132,14 +132,6 @@ export default function RLDashboard({ history, latest, smoothing = 0 }: Props) {
 
   return (
     <section className="rl-dashboard" aria-label="Reinforcement learning stage details">
-      <div id="rl" className="anchor" />
-      <div className="section-head">
-        <h2>RL stage · GRPO rewards</h2>
-        <span className="sub">
-          verifier score − graded repetition penalty · group-relative advantages · frozen V22b KL
-        </span>
-      </div>
-
       <div className="run-stats rl-stats">
         <Kpi label="shaped reward" value={nf(reward, 3)} sub="verifier − penalty" tone={reward != null && reward >= 0.5 ? "good" : reward != null && reward < 0 ? "bad" : "warn"} />
         <Kpi label="verifier score" value={nf(verifier, 3)} sub="mean 0–1 reward" />
@@ -148,7 +140,7 @@ export default function RLDashboard({ history, latest, smoothing = 0 }: Props) {
         <Kpi label="rep4" value={nf(rep4, 3)} sub="4-gram repetition" />
         <Kpi label="KL" value={nf(kl, 4)} sub="to frozen reference" />
         <Kpi label="truncated" value={pct(truncation)} sub="hit max tokens" tone={truncation != null && truncation > 0.2 ? "bad" : undefined} />
-        <Kpi label="groups" value={`${groupsUsed}/${groupsUsed + groupsSkipped}`} sub="used / total · skips are unstable or zero-variance" />
+        <Kpi label="groups" value={`${groupsUsed}/${groupsUsed + groupsSkipped}`} sub="used / total · skips unstable or zero-var" />
         <Kpi label="eval pass" value={pct(evalPass)} sub="held-out verifier families" tone={evalPass != null && evalPass >= 0.5 ? "good" : undefined} />
       </div>
 
