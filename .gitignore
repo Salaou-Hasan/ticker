@@ -33,3 +33,9 @@ eval_artifacts/
 Thumbs.db
 .vscode/
 .freebuff/
+
+# Kaggle staging / local audit outputs
+kaggle/staged/
+audit/
+audit_local/
+
