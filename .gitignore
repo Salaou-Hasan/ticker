@@ -34,12 +34,13 @@ Thumbs.db
 .vscode/
 .freebuff/
 
-# Kaggle staging / local audit outputs / generated data
-kaggle/staged/
-kaggle/outputs/
-audit/
-audit_local/
-tokenizer_sample/
-data/
-runs/
+# Kaggle staging / local audit outputs / generated data (root-anchored;
+# never ignore source package directories such as src/ticker/data/)
+/kaggle/staged/
+/kaggle/outputs/
+/audit/
+/audit_local/
+/tokenizer_sample/
+/data/
+/runs/
 
