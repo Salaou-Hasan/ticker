@@ -1,0 +1,11 @@
+# Local Vercel/Next state and secrets — never upload in a CLI deployment.
+.vercel
+.env
+.env.*
+!.env.example
+production
+node_modules
+.next
+out
+*.tsbuildinfo
+npm-debug.log*
