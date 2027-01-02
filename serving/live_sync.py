@@ -328,6 +328,35 @@ def _is_older_stage(line_stage, current_stage):
     )
 
 
+def _generation_key(model_version=None, run_id=None):
+    """Identify a model generation across its pipeline stage run IDs.
+
+    The V0 pipeline uses distinct stage run IDs (``ticker-v0-tokenizer``,
+    ``ticker-v0-pretrain-1p2b``), but all share model version ``ticker-v0``.
+    Older runs may only have a timestamp-style run id, so use model version
+    when available and fall back to the ``ticker-vN`` run-id prefix.
+    """
+    version = str(model_version or "").strip().lower()
+    if version:
+        return version
+    rid = str(run_id or "").strip().lower()
+    if rid.startswith("ticker-v"):
+        parts = rid.split("-")
+        return "-".join(parts[:2]) if len(parts) >= 2 else rid
+    # Arbitrary stage-specific or timestamp run ids are not generation keys;
+    # model_version is the authoritative signal when present.
+    return "unknown"
+
+
+def _generation_changed(model_version, run_id):
+    current = _generation_key(
+        state["meta"].get("model_version"),
+        state.get("run_id") or state["meta"].get("run_id"),
+    )
+    incoming = _generation_key(model_version, run_id)
+    return bool(current and incoming and current != incoming)
+
+
 def _handle_live_run(line):
     try:
         obj = json.loads(line[len("LIVE_RUN "):])
@@ -344,9 +373,10 @@ def _handle_live_run(line):
         cur_rid = state.get("run_id") or state["meta"].get("run_id")
         cur_stage = state["meta"].get("stage")
         line_stage = obj.get("stage")
-        if _is_older_stage(line_stage, cur_stage):
-            # Replayed log prefix from an earlier pipeline stage; never let it
-            # wipe or downgrade the current training curve.
+        generation_changed = _generation_changed(obj.get("model_version"), rid)
+        if _is_older_stage(line_stage, cur_stage) and not generation_changed:
+            # Replayed log prefix from an earlier stage in this same model
+            # generation; never let it wipe/downgrade the current curve.
             return
         group_changed = bool(
             line_stage
@@ -357,15 +387,15 @@ def _handle_live_run(line):
         same_stage = bool(line_stage and line_stage == cur_stage)
         has_history = bool(state["history"])
         completed = state.get("status") == "done" and has_history
-        # A new chart group (prep -> pretrain -> SFT -> RL) starts fresh. A new
-        # run id for the *same* stage also starts fresh only when there is no
-        # partial curve to preserve or the prior run was completed. Resumed
-        # Kaggle sessions keep the same run id; this additionally protects
-        # against a changed notebook/session id during an interrupted run.
-        reset_state = group_changed or (
+        # A new model generation or chart group starts fresh. A new run id for
+        # the *same* stage also starts fresh only when there is no partial
+        # curve to preserve or the prior run was completed. Resumed Kaggle
+        # sessions keep the same run id; this additionally protects against a
+        # changed notebook/session id during an interrupted run.
+        reset_state = generation_changed or group_changed or (
             rid_changed and same_stage and (not has_history or completed)
         )
-        archive_before_reset = reset_state and completed
+        archive_before_reset = reset_state and (completed or (generation_changed and has_history))
     if archive_before_reset:
         archive_current()
     with state_lock:
@@ -398,9 +428,10 @@ def _handle_live_status(s):
     with state_lock:
         cur_stage = state["meta"].get("stage")
         s_stage = s.get("stage")
-        if _is_older_stage(s_stage, cur_stage):
-            return  # replayed earlier stage
         incoming_rid = s.get("run_id")
+        generation_changed = _generation_changed(s.get("model_version"), incoming_rid)
+        if _is_older_stage(s_stage, cur_stage) and not generation_changed:
+            return  # replayed earlier stage in the same model generation
         cur_rid = state.get("run_id") or state["meta"].get("run_id")
         group_changed = bool(
             s_stage
@@ -411,10 +442,10 @@ def _handle_live_status(s):
         same_stage = bool(s_stage and s_stage == cur_stage)
         has_history = bool(state["history"])
         completed = state.get("status") == "done" and has_history
-        reset_state = group_changed or (
+        reset_state = generation_changed or group_changed or (
             rid_changed and same_stage and (not has_history or completed)
         )
-        archive_before_reset = reset_state and completed
+        archive_before_reset = reset_state and (completed or (generation_changed and has_history))
     if archive_before_reset:
         archive_current()
     with state_lock:
@@ -467,8 +498,10 @@ def _handle_live_meta(new_meta):
         cur_rid = state.get("run_id") or state["meta"].get("run_id")
         cur_stage = state["meta"].get("stage")
         new_stage = new_meta.get("stage")
-        if _is_older_stage(new_stage, cur_stage):
-            # Replayed earlier stage from the log; caller skips its metrics.
+        generation_changed = _generation_changed(new_meta.get("model_version"), rid)
+        if _is_older_stage(new_stage, cur_stage) and not generation_changed:
+            # Replayed earlier stage from the same model generation; caller
+            # skips its metrics.
             return False
         group_changed = bool(
             new_stage
@@ -479,10 +512,10 @@ def _handle_live_meta(new_meta):
         same_stage = bool(new_stage and new_stage == cur_stage)
         has_history = bool(state["history"])
         completed = state.get("status") == "done" and has_history
-        reset_state = group_changed or (
+        reset_state = generation_changed or group_changed or (
             rid_changed and same_stage and (not has_history or completed)
         )
-        archive_before_reset = reset_state and completed
+        archive_before_reset = reset_state and (completed or (generation_changed and has_history))
         if reset_state and has_history:
             state["last_completed"] = _snapshot_state_locked()
     if archive_before_reset:

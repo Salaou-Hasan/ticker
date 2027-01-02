@@ -154,6 +154,49 @@ def test_older_replayed_stage_does_not_wipe_pretrain(live_sync):
         assert ls.state["status"] == "training"
 
 
+def test_new_model_generation_replaces_old_higher_stage(live_sync):
+    ls = live_sync
+    old_metric = _metric(800, stage="sft")
+    with ls.state_lock:
+        ls.state["run_id"] = "20270101T131740Z-old"
+        ls.state["meta"] = {
+            "run_id": "20270101T131740Z-old",
+            "model": "Ticker_V25",
+            "model_version": "V25",
+            "stage": "sft",
+        }
+        ls.state["history"] = [old_metric]
+        ls.state["latest"] = old_metric
+        ls.state["status"] = "done"
+
+    ls._handle_live_run(_live_line("LIVE_RUN", {
+        "run_id": "ticker-v0-tokenizer",
+        "stage": "tokenizer",
+        "model": "Ticker v0",
+        "model_version": "ticker-v0",
+    }))
+
+    with ls.state_lock:
+        assert ls.state["meta"]["model_version"] == "ticker-v0"
+        assert ls.state["meta"]["stage"] == "tokenizer"
+        assert ls.state["run_id"] == "ticker-v0-tokenizer"
+        assert ls.state["history"] == []
+    archive = json.loads(Path(ls.HISTORY_OUT).read_text(encoding="utf-8"))
+    assert any(run.get("model_version") == "V25" for run in archive["runs"])
+
+    # The new generation's later pretrain stage must not be treated as an
+    # older SFT stage once the tokenizer event has reset state.
+    ls._handle_live_run(_live_line("LIVE_RUN", {
+        "run_id": "ticker-v0-pretrain-1p2b",
+        "stage": "pretrain",
+        "model": "Ticker v0",
+        "model_version": "ticker-v0",
+    }))
+    with ls.state_lock:
+        assert ls.state["meta"]["stage"] == "pretrain"
+        assert ls.state["run_id"] == "ticker-v0-pretrain-1p2b"
+
+
 def test_resumed_lower_step_rewinds_only_replaced_tail(live_sync):
     ls = live_sync
     with ls.state_lock:
