@@ -1,34 +1,35 @@
+# Secrets / local environment
 .env
-.kaggle/
+.env.*
+!.env.example
+dashboard/.env*.local
+dashboard/production
+dashboard/.vercel/
+.vercel/
+
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Next.js
 node_modules/
-dashboard/dist/
 dashboard/node_modules/
-kaggle_kernel/
-_tools/
-tools/v22_ckpt/
-tools/v22b_ckpt/
-tools/bin/
+dashboard/.next/
+dashboard/out/
+*.tsbuildinfo
+
+# Build / runtime artifacts
+metrics.json
 *.pt
 *.bin
-metrics.json
-_tunnel*/
-_tunnel_url.txt
-_*.log
-_vercel_login*
-dashboard/.vercel/
-_klog.txt
-_klog.err.txt
-_latest_log.txt
-_v17_clean.txt
-_v17_log.txt
+checkpoints/
 eval_artifacts/
-data/targeted_sft/
-dashboard/production
-dashboard/.env*.local
-chatbot-from-scratch-kaggle.log
-desktop-check.png
-mobile-*.png
-venv/
-logs/
+
+# OS / editor / local tooling
+.DS_Store
+Thumbs.db
+.vscode/
+.freebuff/

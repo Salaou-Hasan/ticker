@@ -104,51 +104,58 @@ export default function BenchmarksDashboard() {
 
   const compareCharts = useMemo(() => {
     if (!compare) return null;
+    const baseline = (compare as any).baseline ?? compare.v20;
+    const candidate = (compare as any).candidate ?? compare.v21;
+    if (!baseline || !candidate) return null;
+    const baseLabel = baseline.model_version || baseline.label || "Baseline";
+    const candLabel = candidate.model_version || candidate.label || "Candidate";
     const domains = compare.domain_deltas;
     const names = domains.map((d) => d.name.replace(" and ", " & "));
-    const mkBar = (title: string, v20: number[], v21: number[], yMax: number, yLabel: string): any => ({
+    const dBase = (d: any) => d.baseline ?? d.v20 ?? {};
+    const dCand = (d: any) => d.candidate ?? d.v21 ?? {};
+    const mkBar = (baseVals: number[], candVals: number[], yMax: number, yLabel: string): any => ({
       animation: false,
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-      legend: { data: ["V20", "V21"], top: 0, textStyle: { color: "#cfcfcf" } },
+      legend: { data: [baseLabel, candLabel], top: 0, textStyle: { color: "#cfcfcf" } },
       grid: { left: 50, right: 20, top: 36, bottom: 70 },
       xAxis: { type: "category", data: names, axisLabel: { color: "#bdbdbd", rotate: 28, interval: 0, fontSize: 11 }, axisLine: { lineStyle: { color: "#333" } } },
       yAxis: { type: "value", max: yMax, axisLabel: { color: "#bdbdbd", formatter: `{value}${yLabel}` }, splitLine: { lineStyle: { color: "#222" } } },
       series: [
-        { name: "V20", type: "bar", data: v20, itemStyle: { color: "#6b7280", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#9ca3af", fontSize: 10, formatter: (p:any) => `${p.value}${yLabel}` } },
-        { name: "V21", type: "bar", data: v21, itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#d1fae5", fontSize: 10, formatter: (p:any) => `${p.value}${yLabel}` } },
+        { name: baseLabel, type: "bar", data: baseVals, itemStyle: { color: "#6b7280", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#9ca3af", fontSize: 10, formatter: (p:any) => `${p.value}${yLabel}` } },
+        { name: candLabel, type: "bar", data: candVals, itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#d1fae5", fontSize: 10, formatter: (p:any) => `${p.value}${yLabel}` } },
       ],
     });
-    const acc20 = domains.map((d) => +(((d.v20.accuracy ?? 0) * 100).toFixed(1)));
-    const acc21 = domains.map((d) => +(((d.v21.accuracy ?? 0) * 100).toFixed(1)));
-    const score20 = domains.map((d) => +(((d.v20.mean_score ?? 0) * 100).toFixed(1)));
-    const score21 = domains.map((d) => +(((d.v21.mean_score ?? 0) * 100).toFixed(1)));
-    const deltaScore = domains.map((d) => +((d.delta_mean_score * 100).toFixed(1)));
-    const deltaAcc = domains.map((d) => +((d.delta_accuracy * 100).toFixed(1)));
+    const accBase = domains.map((d: any) => +((((dBase(d).accuracy ?? 0) as number) * 100).toFixed(1)));
+    const accCand = domains.map((d: any) => +((((dCand(d).accuracy ?? 0) as number) * 100).toFixed(1)));
+    const scoreBase = domains.map((d: any) => +((((dBase(d).mean_score ?? 0) as number) * 100).toFixed(1)));
+    const scoreCand = domains.map((d: any) => +((((dCand(d).mean_score ?? 0) as number) * 100).toFixed(1)));
+    const deltaScore = domains.map((d: any) => +(((d.delta_mean_score ?? 0) * 100).toFixed(1)));
+    const deltaAcc = domains.map((d: any) => +(((d.delta_accuracy ?? 0) * 100).toFixed(1)));
     const overall: any = {
       animation: false,
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-      legend: { data: ["V20", "V21"], top: 0, textStyle: { color: "#cfcfcf" } },
+      legend: { data: [baseLabel, candLabel], top: 0, textStyle: { color: "#cfcfcf" } },
       grid: { left: 50, right: 20, top: 36, bottom: 30 },
       xAxis: { type: "category", data: ["Accuracy", "Mean score"], axisLabel: { color: "#bdbdbd" }, axisLine: { lineStyle: { color: "#333" } } },
       yAxis: { type: "value", max: 100, axisLabel: { color: "#bdbdbd", formatter: "{value}%" }, splitLine: { lineStyle: { color: "#222" } } },
       series: [
-        { name: "V20", type: "bar", data: [+(((compare.v20.overall.overall_accuracy ?? 0) * 100).toFixed(1)), +(((compare.v20.overall.mean_score ?? 0) * 100).toFixed(1))], itemStyle: { color: "#6b7280", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#9ca3af", formatter: (p:any)=>`${p.value}%` } },
-        { name: "V21", type: "bar", data: [+(((compare.v21.overall.overall_accuracy ?? 0) * 100).toFixed(1)), +(((compare.v21.overall.mean_score ?? 0) * 100).toFixed(1))], itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#d1fae5", formatter: (p:any)=>`${p.value}%` } },
+        { name: baseLabel, type: "bar", data: [+(((baseline.overall.overall_accuracy ?? 0) * 100).toFixed(1)), +(((baseline.overall.mean_score ?? 0) * 100).toFixed(1))], itemStyle: { color: "#6b7280", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#9ca3af", formatter: (p:any)=>`${p.value}%` } },
+        { name: candLabel, type: "bar", data: [+(((candidate.overall.overall_accuracy ?? 0) * 100).toFixed(1)), +(((candidate.overall.mean_score ?? 0) * 100).toFixed(1))], itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] }, label: { show: true, position: "top", color: "#d1fae5", formatter: (p:any)=>`${p.value}%` } },
       ],
     };
     const delta: any = {
       animation: false,
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-      legend: { data: ["Accuracy Δ", "Mean score Δ"], top: 0, textStyle: { color: "#cfcfcf" } },
+      legend: { data: ["Accuracy ?", "Mean score ?"], top: 0, textStyle: { color: "#cfcfcf" } },
       grid: { left: 55, right: 20, top: 36, bottom: 70 },
       xAxis: { type: "category", data: names, axisLabel: { color: "#bdbdbd", rotate: 28, interval: 0, fontSize: 11 }, axisLine: { lineStyle: { color: "#333" } } },
       yAxis: { type: "value", axisLabel: { color: "#bdbdbd", formatter: "{value} pts" }, splitLine: { lineStyle: { color: "#222" } } },
       series: [
-        { name: "Accuracy Δ", type: "bar", data: deltaAcc, itemStyle: { color: (p:any) => p.value >= 0 ? "#3b9eff" : "#ef4444", borderRadius: [4,4,0,0] } },
-        { name: "Mean score Δ", type: "bar", data: deltaScore, itemStyle: { color: (p:any) => p.value >= 0 ? "#22c55e" : "#f97316", borderRadius: [4,4,0,0] } },
+        { name: "Accuracy ?", type: "bar", data: deltaAcc, itemStyle: { color: (p:any) => p.value >= 0 ? "#3b9eff" : "#ef4444", borderRadius: [4,4,0,0] } },
+        { name: "Mean score ?", type: "bar", data: deltaScore, itemStyle: { color: (p:any) => p.value >= 0 ? "#22c55e" : "#f97316", borderRadius: [4,4,0,0] } },
       ],
     };
-    return { overall, acc: mkBar("Accuracy by domain", acc20, acc21, 100, "%"), score: mkBar("Mean score by domain", score20, score21, 100, "%"), delta };
+    return { overall, acc: mkBar(accBase, accCand, 100, "%"), score: mkBar(scoreBase, scoreCand, 100, "%"), delta, baseLabel, candLabel };
   }, [compare]);
 
   const meta = data?.metadata;
@@ -160,6 +167,8 @@ export default function BenchmarksDashboard() {
     ? data.generated_at.replace("T", " ").slice(0, 16) + " UTC"
     : "—";
   const accuracyPct = overall?.overall_accuracy != null ? overall.overall_accuracy * 100 : 0;
+  const questionCount = overall?.total_questions ?? meta?.question_count ?? 100;
+  const domainCount = Array.isArray((data as any)?.domains) ? (data as any).domains.length : 10;
   const topReasons = data?.failure_analysis?.top_reasons ?? [];
   const maxReason = Math.max(1, ...topReasons.map((r) => r.count));
   const ho = data?.hallucination_observations;
@@ -210,7 +219,7 @@ export default function BenchmarksDashboard() {
         <div className="section-head">
           <h2>Benchmarks</h2>
           <span className="sub">
-            100 questions · 10 domains · post-SFT checkpoint · runs locally on the RTX 5060, stored on the server
+            {questionCount} questions · {domainCount} domains · post-SFT checkpoint · runs locally on the RTX 5060, stored on the server
           </span>
         </div>
 
@@ -366,12 +375,12 @@ export default function BenchmarksDashboard() {
               <>
                 <div className="section-head">
                   <h2>Model vs model</h2>
-                  <span className="sub">V20 baseline vs V21 targeted SFT — same 100-question benchmark, same prompt/settings</span>
+                  <span className="sub">{((compare as any).baseline?.model_version ?? (compare as any).v20?.model_version ?? 'Baseline')} vs {((compare as any).candidate?.model_version ?? (compare as any).v21?.model_version ?? 'Candidate')} · same {((compare as any).candidate?.overall?.total_questions ?? (compare as any).v21?.overall?.total_questions ?? 100)}-question benchmark, same prompt/settings</span>
                 </div>
                 {(!compare || !compareCharts) ? (
                   <div className="empty-card">
                     <div className="empty-title">Comparison not available</div>
-                    <div className="empty-sub">The V20 vs V21 comparison payload could not be loaded.</div>
+                    <div className="empty-sub">The baseline vs candidate comparison payload could not be loaded.</div>
                     <button className="retry-btn" type="button" onClick={load}>Reload</button>
                   </div>
                 ) : (
@@ -382,31 +391,31 @@ export default function BenchmarksDashboard() {
                     <div className="cell">
                       <div className="k">overall accuracy</div>
                       <div className="v">
-                        {pct(compare.v20.overall.overall_accuracy)}<span className="cmp-arrow">→</span>{pct(compare.v21.overall.overall_accuracy)}
+                        {pct(((compare as any).baseline ?? compare.v20).overall.overall_accuracy)}<span className="cmp-arrow">→</span>{pct(((compare as any).candidate ?? compare.v21).overall.overall_accuracy)}
                       </div>
                       {(() => {
-                        const d = ((compare.v21.overall.overall_accuracy ?? 0) - (compare.v20.overall.overall_accuracy ?? 0)) * 100;
+                        const d = ((((compare as any).candidate ?? compare.v21).overall.overall_accuracy ?? 0) - (((compare as any).baseline ?? compare.v20).overall.overall_accuracy ?? 0)) * 100;
                         return <div className={`s ${d >= 0 ? "cmp-pos" : "cmp-neg"}`}>{d > 0 ? "+" : ""}{d.toFixed(1)} pts</div>;
                       })()}
                     </div>
                     <div className="cell">
                       <div className="k">mean score</div>
                       <div className="v">
-                        {pct(compare.v20.overall.mean_score)}<span className="cmp-arrow">→</span>{pct(compare.v21.overall.mean_score)}
+                        {pct(((compare as any).baseline ?? compare.v20).overall.mean_score)}<span className="cmp-arrow">→</span>{pct(((compare as any).candidate ?? compare.v21).overall.mean_score)}
                       </div>
                       {(() => {
-                        const d = ((compare.v21.overall.mean_score ?? 0) - (compare.v20.overall.mean_score ?? 0)) * 100;
+                        const d = ((((compare as any).candidate ?? compare.v21).overall.mean_score ?? 0) - (((compare as any).baseline ?? compare.v20).overall.mean_score ?? 0)) * 100;
                         return <div className={`s ${d >= 0 ? "cmp-pos" : "cmp-neg"}`}>{d > 0 ? "+" : ""}{d.toFixed(2)} pts</div>;
                       })()}
                     </div>
                     <div className="cell">
                       <div className="k">correct / partial / incorrect</div>
                       <div className="v">
-                        {compare.v20.overall.correct}/{compare.v20.overall.partial}/{compare.v20.overall.incorrect}
+                        {((compare as any).baseline ?? compare.v20).overall.correct}/{((compare as any).baseline ?? compare.v20).overall.partial}/{((compare as any).baseline ?? compare.v20).overall.incorrect}
                         <span className="cmp-arrow">→</span>
-                        {compare.v21.overall.correct}/{compare.v21.overall.partial}/{compare.v21.overall.incorrect}
+                        {((compare as any).candidate ?? compare.v21).overall.correct}/{((compare as any).candidate ?? compare.v21).overall.partial}/{((compare as any).candidate ?? compare.v21).overall.incorrect}
                       </div>
-                      <div className="s">V20 → V21 counts per class</div>
+                      <div className="s">Baseline ? candidate counts per class</div>
                     </div>
                     <div className="cell">
                       <div className="k">question-level changes</div>
@@ -424,40 +433,40 @@ export default function BenchmarksDashboard() {
                   <div className="chart-card">
                     <div className="chart-head">
                       <div className="chart-title">Overall comparison</div>
-                      <div className="chart-sub">full-credit accuracy and mean score, V20 vs V21</div>
+                      <div className="chart-sub">full-credit accuracy and mean score, {compareCharts.baseLabel} vs {compareCharts.candLabel}</div>
                     </div>
                     <div className="bench-chart bench-chart--small">
-                      <EChart option={compareCharts.overall} ariaLabel="V20 vs V21 overall comparison chart" />
+                      <EChart option={compareCharts.overall} ariaLabel="Baseline vs candidate overall comparison chart" />
                     </div>
                   </div>
                   <div className="chart-card">
                     <div className="chart-head">
                       <div className="chart-title">Delta by domain</div>
-                      <div className="chart-sub">positive = V21 better, negative = regression</div>
+                      <div className="chart-sub">positive = {compareCharts.candLabel} better, negative = regression</div>
                     </div>
                     <div className="bench-chart bench-chart--small">
-                      <EChart option={compareCharts.delta} ariaLabel="V20 vs V21 domain delta chart" />
+                      <EChart option={compareCharts.delta} ariaLabel="Baseline vs candidate domain delta chart" />
                     </div>
                   </div>
                 </div>
 
                 <div className="chart-card">
                   <div className="chart-head">
-                    <div className="chart-title">Accuracy by domain (V20 vs V21)</div>
+                    <div className="chart-title">Accuracy by domain ({compareCharts.baseLabel} vs {compareCharts.candLabel})</div>
                     <div className="chart-sub">full-credit accuracy per domain</div>
                   </div>
                   <div className="bench-chart bench-chart--domain">
-                    <EChart option={compareCharts.acc} ariaLabel="V20 vs V21 accuracy by domain chart" />
+                    <EChart option={compareCharts.acc} ariaLabel="Baseline vs candidate accuracy by domain chart" />
                   </div>
                 </div>
 
                 <div className="chart-card">
                   <div className="chart-head">
-                    <div className="chart-title">Mean score by domain (V20 vs V21)</div>
+                    <div className="chart-title">Mean score by domain ({compareCharts.baseLabel} vs {compareCharts.candLabel})</div>
                     <div className="chart-sub">includes partial credit</div>
                   </div>
                   <div className="bench-chart bench-chart--domain">
-                    <EChart option={compareCharts.score} ariaLabel="V20 vs V21 mean score by domain chart" />
+                    <EChart option={compareCharts.score} ariaLabel="Baseline vs candidate mean score by domain chart" />
                   </div>
                 </div>
 
@@ -467,34 +476,36 @@ export default function BenchmarksDashboard() {
                       <thead>
                         <tr>
                           <th>Domain</th>
-                          <th className="num">V20 acc</th>
-                          <th className="num">V21 acc</th>
-                          <th className="num">Acc Δ</th>
-                          <th className="num">V20 score</th>
-                          <th className="num">V21 score</th>
-                          <th className="num">Score Δ</th>
-                          <th className="num">C/P/I V20 → V21</th>
+                                                  <th className="num">{compareCharts?.baseLabel ?? 'Base'} acc</th>
+                          <th className="num">{compareCharts?.candLabel ?? 'New'} acc</th>
+                          <th className="num">Acc ?</th>
+                          <th className="num">{compareCharts?.baseLabel ?? 'Base'} score</th>
+                          <th className="num">{compareCharts?.candLabel ?? 'New'} score</th>
+                          <th className="num">Score ?</th>
+                          <th className="num">C/P/I base ? new</th>
                         </tr>
                       </thead>
                       <tbody>
                         {compare.domain_deltas.map((d) => {
-                          const accD = d.delta_accuracy * 100;
-                          const scoreD = d.delta_mean_score * 100;
+                          const base = (d as any).baseline ?? (d as any).v20 ?? {};
+                          const cand = (d as any).candidate ?? (d as any).v21 ?? {};
+                          const accD = (d.delta_accuracy ?? 0) * 100;
+                          const scoreD = (d.delta_mean_score ?? 0) * 100;
                           const accCls = accD > 0 ? "cmp-pos" : accD < 0 ? "cmp-neg" : "cmp-flat";
                           const scoreCls = scoreD > 0 ? "cmp-pos" : scoreD < 0 ? "cmp-neg" : "cmp-flat";
                           return (
                             <tr key={d.id}>
                               <td className="domain">{d.name}</td>
-                              <td className="num">{pct(d.v20.accuracy)}</td>
-                              <td className="num">{pct(d.v21.accuracy)}</td>
+                              <td className="num">{pct(base.accuracy)}</td>
+                              <td className="num">{pct(cand.accuracy)}</td>
                               <td className={`num ${accCls}`}>{accD > 0 ? "+" : ""}{accD.toFixed(1)} pts</td>
-                              <td className="num">{pct(d.v20.mean_score)}</td>
-                              <td className="num">{pct(d.v21.mean_score)}</td>
+                              <td className="num">{pct(base.mean_score)}</td>
+                              <td className="num">{pct(cand.mean_score)}</td>
                               <td className={`num ${scoreCls}`}>{scoreD > 0 ? "+" : ""}{scoreD.toFixed(1)} pts</td>
                               <td className="num">
-                                {d.v20.correct}/{d.v20.partial}/{d.v20.incorrect}
-                                <span className="cmp-arrow">→</span>
-                                {d.v21.correct}/{d.v21.partial}/{d.v21.incorrect}
+                                {base.correct}/{base.partial}/{base.incorrect}
+                                <span className="cmp-arrow">?</span>
+                                {cand.correct}/{cand.partial}/{cand.incorrect}
                               </td>
                             </tr>
                           );
@@ -507,8 +518,8 @@ export default function BenchmarksDashboard() {
                 <div className="bench-charts">
                   <div className="chart-card">
                     <div className="chart-head">
-                      <div className="chart-title">What changed (V21)</div>
-                      <div className="chart-sub">why the SFT run differs from V20</div>
+                      <div className="chart-title">What changed</div>
+                      <div className="chart-sub">why the candidate differs from the baseline</div>
                     </div>
                     <ul className="bench-list">
                       {compare.what_changed.map((t, i) => <li key={i}>{t}</li>)}
@@ -529,14 +540,14 @@ export default function BenchmarksDashboard() {
                   <div className="chart-card">
                     <div className="chart-head">
                       <div className="chart-title">Improved questions ({compare.question_deltas.improved_count})</div>
-                      <div className="chart-sub">questions where V21 scored higher than V20</div>
+                      <div className="chart-sub">questions where {compareCharts.candLabel} scored higher than {compareCharts.baseLabel}</div>
                     </div>
                     <div className="cmp-scroll">
                       <table className="cmp-table">
                         <thead>
                           <tr>
                             <th>ID</th><th>Domain</th>
-                            <th>V20</th><th>V21</th>
+                            <th>{compareCharts.baseLabel}</th><th>{compareCharts.candLabel}</th>
                             <th className="num">Δ</th><th>Question</th>
                           </tr>
                         </thead>
@@ -559,14 +570,14 @@ export default function BenchmarksDashboard() {
                   <div className="chart-card">
                     <div className="chart-head">
                       <div className="chart-title">Regressed questions ({compare.question_deltas.regressed_count})</div>
-                      <div className="chart-sub">questions where V21 scored lower than V20</div>
+                      <div className="chart-sub">questions where {compareCharts.candLabel} scored lower than {compareCharts.baseLabel}</div>
                     </div>
                     <div className="cmp-scroll">
                       <table className="cmp-table">
                         <thead>
                           <tr>
                             <th>ID</th><th>Domain</th>
-                            <th>V20</th><th>V21</th>
+                            <th>{compareCharts.baseLabel}</th><th>{compareCharts.candLabel}</th>
                             <th className="num">Δ</th><th>Question</th>
                           </tr>
                         </thead>
@@ -642,13 +653,13 @@ export default function BenchmarksDashboard() {
 
               <div className="chart-card bench-span-2">
                 <div className="chart-head">
-                  <div className="chart-title">All 100 questions · score heatmap</div>
+                  <div className="chart-title">First 10 questions per domain · score heatmap</div>
                   <div className="chart-sub">
-                    10 domains × 10 questions · hover or tap a cell for the question, response excerpt and failure reason
+                    {domainCount} domains × first 10 questions · hover or tap a cell for the question, response excerpt and failure reason
                   </div>
                 </div>
                 <div className="bench-chart bench-chart--heatmap">
-                  <EChart option={charts.heatmap} ariaLabel="Heatmap of all 100 benchmark question scores" />
+                  <EChart option={charts.heatmap} ariaLabel={`Heatmap of the first 10 benchmark question scores per domain (${questionCount} total)`} />
                 </div>
                 <div className="bench-gradient-legend">
                   <span>0%</span>

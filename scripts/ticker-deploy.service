@@ -1,9 +1,0 @@
-[Unit]
-Description=Ticker deploy from GitHub
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-WorkingDirectory=/home/ticker/ticker
-ExecStart=/home/ticker/ticker/scripts/deploy_server.sh
