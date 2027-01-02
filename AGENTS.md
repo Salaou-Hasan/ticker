@@ -52,21 +52,31 @@ working.
   `dashboard/node_modules/next/dist/docs/` (Next.js 16 has breaking changes vs
   older versions).
 
-### `serving/` retained interface contract
+### `serving/` compatibility and live protocol
 
-The current serving modules reference these removed helpers. Either implement
-these modules with compatible signatures or update the serving imports when the
-fresh core is designed.
+The retained serving modules import the `core/` compatibility package at the
+repository root. It now provides the retained contracts over the fresh
+`src/ticker` implementation:
 
-- `script_utils.ensure_repo_on_path()` — adds source folders to `sys.path`.
-- `script_utils.DASHBOARD_DIR`, `script_utils.BENCHMARKS_DIR` — repo paths.
-- `chat_inference.resolve_checkpoint(name) -> path` — checkpoint locator.
-- `chat_inference.ChatSession` with `from_checkpoint(path)` and generation API
-  used by `serve_api.py` / `serve_local.py`.
-- `conversations.SYSTEM_PROMPT` — canonical system prompt.
-- `history_store.archive_run(...)`, `history_store.load_archive(...)`.
-- `telemetry.build_run_payload(...)`, `telemetry.sanitize_json(...)`,
-  `telemetry.write_json_atomic(...)`.
+- `core/script_utils.py` — `ensure_repo_on_path()` plus `DASHBOARD_DIR` and
+  `BENCHMARKS_DIR`.
+- `core/chat_inference.py` — `resolve_checkpoint(name) -> path` and a lazy
+  `ChatSession.from_checkpoint(path)` adapter around
+  `ticker.inference.generate`.
+- `core/conversations.py` — `SYSTEM_PROMPT` from the canonical chat template.
+- `core/history_store.py` — `archive_run(...)` and `load_archive(...)`.
+- `core/telemetry.py` — `build_run_payload(...)`, `sanitize_json(...)`, and
+  atomic `write_json_atomic(...)`.
+
+Training/data processes emit the dashboard bridge protocol from
+`ticker.telemetry`: one flushed JSON line prefixed by `LIVE_RUN`,
+`LIVE_STATUS`, `LIVE_META`, `LIVE_METRIC`, or `LIVE_DONE`. Rank 0 only emits
+training metrics. `serving/live_sync.py` tails
+`kaggle kernels logs -f hasansalaou/ticker-v0-pretrain` by default, rebuilds
+`metrics.json`, and archives completed runs. Replayed older pipeline stages
+must not wipe a current pretraining curve; same-step eval records replace the
+train point, and `GET /metrics?since=<step>` includes that step so same-step
+eval updates are not skipped by the dashboard cursor.
 
 API endpoints from `serving/serve_api.py`:
 
@@ -81,11 +91,12 @@ Environment variables used by serving:
   (default `dashboard/public/history.json`), `BENCHMARK_DIR`,
   `BENCHMARK_FILE`, `CKPT` (default `best.pt`), `HOST` (`127.0.0.1`),
   `PORT` (`8000`), `API_AUTH_TOKEN`.
-- `KAGGLE_KERNEL`, `LIVE_METRICS_FILE`, `LIVE_HISTORY_FILE` for `live_sync.py`.
-- `WATCHDOG_API_HOST`, `WATCHDOG_API_PORT`, unit names for `watchdog.py`.
-
-Because the core modules are currently absent, serving code is not runnable
-standalone yet. Keep this contract in mind when creating the new core.
+- `KAGGLE_KERNEL` (default `hasansalaou/ticker-v0-pretrain`),
+  `LIVE_METRICS_FILE`, `LIVE_HISTORY_FILE` for `live_sync.py`. `live_sync.py`
+  also loads `KAGGLE_API_TOKEN` from the root `.env` when it is not in the
+  process environment.
+- `WATCHDOG_API_HOST`, `PORT` (API port checked by `watchdog.py`), and unit
+  names for `watchdog.py`.
 
 ## 4. Commands
 
@@ -99,7 +110,7 @@ npm run lint
 npm run build
 ```
 
-Serving (from repo root, once core contracts exist):
+Serving (from repo root):
 
 ```bash
 python serving/serve_api.py
@@ -130,6 +141,12 @@ temporarily unavailable. History and benchmark routes can fall back to
 
 ## 7. Living change log
 
+- 2027-01-02: Added `LIVE_*` dashboard telemetry to the unified Kaggle pipeline
+  and pretraining loop, restored `core/` serving compatibility modules, updated
+  `live_sync.py` for the `hasansalaou/ticker-v0-pretrain` kernel and new
+  tokenizer/corpus/pretrain/eval/SFT/RL stage order, and fixed resumed-log
+  history preservation plus same-step eval updates. Added telemetry/live-sync
+  regression tests.
 - 2027-01-02: Implemented tokenizer, streaming six-source data pipeline with
   exact 1.2B token caps, resumable FP16 DDP pretraining with exact token
   accounting, SFT data/training, and generation. Added Kaggle tokenizer stage

@@ -289,7 +289,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if since is not None:
                     hist = payload["history"]
                     payload = dict(payload)
-                    payload["history"] = [h for h in hist if int(h.get("step", 0)) > since]
+                    # Include the requested step itself: an eval record can
+                    # replace/augment the train record at the same step after
+                    # the dashboard has already advanced its cursor.
+                    payload["history"] = [h for h in hist if int(h.get("step", 0)) >= since]
                     payload["history_steps"] = len(hist)
                     payload["partial"] = True
             payload = _compact_history_payload(payload)

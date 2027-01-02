@@ -28,6 +28,34 @@ if str(ROOT / "src") not in sys.path:
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+from ticker.telemetry import (  # noqa: E402
+    begin_stage,
+    emit_status,
+    read_git_sha,
+)
+
+
+def _pretrain_run_id() -> str:
+    try:
+        import yaml
+        cfg = yaml.safe_load((ROOT / "configs" / "pretrain.yaml").read_text(encoding="utf-8")) or {}
+        return str(cfg.get("run_id") or "ticker-v0-pretrain-1p2b")
+    except Exception:
+        return "ticker-v0-pretrain-1p2b"
+
+
+def _stage_status(stage: str, status: str, **extra: object) -> None:
+    run_id = _pretrain_run_id() if stage == "pretrain" else f"ticker-v0-{stage}"
+    emit_status(run_id=run_id, stage=stage, status=status,
+                model="Ticker v0", model_version="ticker-v0", **extra)
+
+
+def _begin_stage(stage: str, status: str = "preparing", **meta: object) -> None:
+    run_id = _pretrain_run_id() if stage == "pretrain" else f"ticker-v0-{stage}"
+    begin_stage(run_id=run_id, stage=stage, status=status,
+                model="Ticker v0", model_version="ticker-v0",
+                git_sha=read_git_sha(ROOT), **meta)
+
 
 def _run(cmd: list[str], *, env: dict[str, str] | None = None) -> int:
     print("RUN:", " ".join(cmd), flush=True)
@@ -92,9 +120,12 @@ def ensure_tokenizer() -> Path | None:
         print(f"[pipeline] using tokenizer at {tok}", flush=True)
         return tok
     print("[pipeline] no tokenizer found; building sample and training tokenizer", flush=True)
+    _begin_stage("tokenizer", meta={"detail": "building tokenizer training sample and 32,768-token BPE"})
     rc = _run([sys.executable, str(SCRIPTS / "run_tokenizer_stage.py")])
     if rc != 0:
+        _stage_status("tokenizer", "error", detail=f"tokenizer stage exited with {rc}")
         return None
+    _stage_status("tokenizer", "done")
     return find_tokenizer()
 
 
@@ -104,26 +135,47 @@ def ensure_corpus(tokenizer_dir: Path | None) -> tuple[Path | None, int]:
         print(f"[pipeline] using complete corpus manifest at {manifest}", flush=True)
         return manifest, 0
     print("[pipeline] building exact six-category tokenized corpus (resume-aware)", flush=True)
+    _begin_stage("corpus", meta={
+        "detail": "streaming six English sources with exact 1.2B token quotas",
+        "tokens_total": 1_200_000_000,
+    })
     cmd = [sys.executable, str(SCRIPTS / "kaggle_run_corpus.py")]
     rc = _run(cmd)
     manifest = find_complete_manifest()
     if rc != 0 or manifest is None:
+        _stage_status("corpus", "error", detail=f"corpus stage exited with {rc}")
         print(f"[pipeline] corpus incomplete (rc={rc}); stopping before training", flush=True)
         return manifest, rc or 2
+    _stage_status("corpus", "done")
     return manifest, 0
+
+
+def find_t4_smoke_summary() -> Path | None:
+    local = ROOT / "audit" / "t4_smoke" / "summary.json"
+    candidates = [local] if local.exists() else []
+    if Path("/kaggle/input").exists():
+        candidates.extend(Path(p) for p in sorted(glob.glob(
+            "/kaggle/input/**/audit/t4_smoke/summary.json", recursive=True)))
+        candidates.extend(Path(p) for p in sorted(glob.glob(
+            "/kaggle/input/**/t4_smoke/summary.json", recursive=True)))
+    for p in candidates:
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if data.get("pretrain_smoke_pass") and data.get("ddp_returncode") == 0:
+            return p
+    return None
 
 
 def run_t4_smoke(nproc: int) -> bool:
     summary = ROOT / "audit" / "t4_smoke" / "summary.json"
-    if summary.exists():
-        try:
-            data = json.loads(summary.read_text(encoding="utf-8"))
-            if data.get("pretrain_smoke_pass") and data.get("ddp_returncode") == 0:
-                print("[pipeline] existing T4 smoke summary passed; skipping", flush=True)
-                return True
-        except Exception:
-            pass
+    existing = find_t4_smoke_summary()
+    if existing is not None:
+        print(f"[pipeline] existing T4 smoke summary passed at {existing}; skipping", flush=True)
+        return True
     print("[pipeline] running Stage 6 T4 smoke/profile/DDP/overfit/resume checks", flush=True)
+    _stage_status("pretrain", "preparing", detail="running T4 preflight smoke/profile/DDP/resume checks")
     rc = _run([sys.executable, str(SCRIPTS / "t4_smoke.py"),
                "--mode", "all", "--nproc", str(nproc)], env=_base_env())
     if rc != 0:
@@ -160,6 +212,7 @@ def main() -> int:
 
     tokenizer_dir = ensure_tokenizer()
     if tokenizer_dir is None:
+        _stage_status("tokenizer", "error", detail="tokenizer artifacts missing after stage")
         state["status"] = "tokenizer_failed"
         state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
         return 1
@@ -179,6 +232,7 @@ def main() -> int:
 
     if not args.skip_t4_smoke:
         if not run_t4_smoke(nproc):
+            _stage_status("pretrain", "error", detail="T4 preflight smoke/DDP/resume failed")
             state["status"] = "t4_smoke_failed"
             state["elapsed_min"] = round((time.time() - t_start) / 60, 2)
             state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
@@ -194,6 +248,7 @@ def main() -> int:
     state["pretrain_budget_min"] = round(remaining, 2)
     state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
     if remaining < 2.0:
+        _stage_status("pretrain", "error", detail="no remaining session wall budget for pretraining")
         state.update({"status": "no_time_for_pretrain",
                       "elapsed_min": round((time.time() - t_start) / 60, 2)})
         state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
@@ -212,6 +267,11 @@ def main() -> int:
         "--max-wall-minutes", f"{remaining:.2f}",
     ]
     print(f"[pipeline] launching pretraining with remaining budget {remaining:.1f} min", flush=True)
+    _stage_status(
+        "pretrain", "preparing",
+        detail="loading tokenizer, exact corpus, model, and resumable checkpoint",
+        wall_budget_min=round(remaining, 2),
+    )
     rc = _run(cmd, env=_base_env())
     run_info = {}
     run_json = out_dir / "run.json"
@@ -229,6 +289,8 @@ def main() -> int:
         final_ckpt = out_dir / "checkpoints" / "final.pt"
         if final_ckpt.exists():
             print("[pipeline] pretraining complete; running base evaluation", flush=True)
+            _stage_status("pretrain", "training", phase="final_eval",
+                          detail="running final base evaluation and probes")
             eval_rc = _run([
                 sys.executable, str(SCRIPTS / "evaluate_base.py"),
                 "--checkpoint", str(final_ckpt),
@@ -238,6 +300,18 @@ def main() -> int:
                 "--diagnostics", "--probes",
             ], env=_base_env())
             state["eval_rc"] = eval_rc
+            if eval_rc == 0:
+                _stage_status("pretrain", "done", phase="complete",
+                              detail="pretraining and base evaluation complete")
+            else:
+                # The weights/run are complete; evaluation is an audit sidecar.
+                # Keep the dashboard run green but expose the audit failure in
+                # pipeline_state.json and Kaggle logs.
+                _stage_status("pretrain", "done", phase="eval_failed",
+                              detail=f"pretraining complete; evaluation exited {eval_rc}")
+        else:
+            _stage_status("pretrain", "error", phase="missing_final_checkpoint",
+                          detail="pretraining reported completion but final.pt is missing")
         state["status"] = "completed"
     else:
         state["status"] = run_info.get("status", "pretrain_stopped")

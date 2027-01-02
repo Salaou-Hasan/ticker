@@ -99,6 +99,13 @@ auth token are not exposed to the browser. Live metrics use
 `METRICS_API_TOKEN` / `API_AUTH_TOKEN`. History and benchmark routes fall back
 to static JSON files in `dashboard/public/` when upstream is unavailable.
 
+Kaggle training emits one-line `LIVE_RUN`, `LIVE_STATUS`, `LIVE_META`,
+`LIVE_METRIC`, and `LIVE_DONE` JSON records. Run
+`python serving/live_sync.py` locally to tail
+`hasansalaou/ticker-v0-pretrain` (override with `KAGGLE_KERNEL`) and maintain
+`metrics.json` for the dashboard. The sync loads `KAGGLE_API_TOKEN` from the
+root `.env` when needed.
+
 See `dashboard/README.md` for dashboard details and `dashboard/AGENTS.md` for
 the Next.js 16 framework notes.
 
@@ -113,13 +120,11 @@ Python stdlib server code retained under `serving/`:
 - `serving/serve_local.py` — terminal chat client.
 - `serving/watchdog.py` — health/restart watchdog for the API and live sync.
 
-Default API port is `8000`, bound to `127.0.0.1`.
-
-> Note: the retained serving modules currently import helpers that were removed
-> with the old codebase (`core.script_utils`, `core.chat_inference`,
-> `core.conversations`, `core.history_store`, `core.telemetry`). They will not
-> run standalone until the fresh implementation provides those modules or the
-> imports are updated. See `AGENTS.md` for the exact interface contract.
+Default API port is `8000`, bound to `127.0.0.1`. The retained imports are
+backed by the root `core/` compatibility package, which adapts the serving
+contracts to the fresh `src/ticker` tokenizer, inference, and telemetry code.
+Metrics-only serving does not require a checkpoint or torch; `/generate`
+loads the model lazily only when a checkpoint exists.
 
 ## Environment
 

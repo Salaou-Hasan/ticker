@@ -22,8 +22,20 @@ from .data_loader import ShuffledBlockSampler, collate_blocks
 from .distributed import (all_reduce_max, all_reduce_sum, cleanup_distributed,
                           hardware_summary, seed_everything, setup_distributed)
 from .optim import build_optimizer, lr_at_tokens, set_lr
+from ..telemetry import (
+    apply_eval_to_live_metric,
+    emit_done,
+    emit_meta,
+    emit_metric,
+    emit_run,
+    emit_status,
+    live_metric_from_train_record,
+    pretrain_meta,
+    short_fingerprint,
+)
 
 IGNORE_INDEX = -100
+LIVE_MODEL_NAME = "Ticker v0"
 
 
 def _autocast(device, enabled: bool):
@@ -385,6 +397,42 @@ def main(argv: list[str] | None = None) -> int:
             f.write(line + "\n")
         print(line, flush=True)
 
+    model_version = str(model_cfg.name)
+    hw = extra_meta.get("hardware") or {}
+    hw_devices = hw.get("devices") or []
+    gpu_count = int(hw.get("device_count") or 0)
+    if hw_devices:
+        gpu_name = str(hw_devices[0].get("name", "GPU"))
+        gpu_label = f"{gpu_name} x{gpu_count}" if gpu_count > 1 else gpu_name
+    else:
+        gpu_label = "CPU"
+        gpu_count = 1
+    tokens_per_step = world * micro * accum * seq_len
+    total_steps = max(1, math.ceil(total_tokens / max(1, tokens_per_step)))
+    live_meta = pretrain_meta(
+        run_id=run_id,
+        model=LIVE_MODEL_NAME,
+        model_version=model_version,
+        n_params=int(breakdown["actual_total"]),
+        total_tokens=total_tokens,
+        total_steps=total_steps,
+        grad_clip=grad_clip,
+        git_sha=str(extra_meta.get("git_sha", "")),
+        dataset_fingerprint=short_fingerprint(manifest_hash),
+        tokenizer_fingerprint=short_fingerprint(tokenizer_hash),
+        gpu=gpu_label,
+        gpu_count=gpu_count,
+        ce_backend=attention_backend,
+        extra={"model_config": model_dict, "precision": extra_meta.get("precision")},
+    )
+    if rank == 0:
+        sha_short = str(extra_meta.get("git_sha_short", ""))
+        emit_run(run_id=run_id, stage="pretrain", model=LIVE_MODEL_NAME,
+                 model_version=model_version, git_sha=sha_short)
+        emit_status(run_id=run_id, stage="pretrain", status="preparing",
+                    model=LIVE_MODEL_NAME, model_version=model_version)
+        emit_meta(**live_meta)
+
     def make_state() -> dict:
         return {
             "seed": seed, "cursor": global_step * blocks_per_step,
@@ -444,6 +492,8 @@ def main(argv: list[str] | None = None) -> int:
     stopped_reason = "complete"
     completed = False
     last_lr = 0.0
+    best_val: float | None = None
+    live_metric: dict | None = None
 
     def global_mixture() -> dict[str, int]:
         cats = list(dataset.category_token_counts().keys())
@@ -463,6 +513,10 @@ def main(argv: list[str] | None = None) -> int:
             dist.broadcast(flag, src=0)
             return bool(flag.item() > 0)
         return (time.time() - started) >= wall_limit
+
+    if rank == 0:
+        emit_status(run_id=run_id, stage="pretrain", status="training",
+                    model=LIVE_MODEL_NAME, model_version=model_version)
 
     try:
         while tokens_applied < total_tokens:
@@ -591,6 +645,15 @@ def main(argv: list[str] | None = None) -> int:
             if do_log:
                 elapsed = max(1e-6, time.time() - started)
                 recent_tps = (tokens_applied - tokens_at_start) / elapsed
+                local_peak = (
+                    torch.cuda.max_memory_allocated(device) / 1024**3
+                    if device.type == "cuda" else 0.0
+                )
+                if world > 1 and dist.is_initialized():
+                    mem_all = [None for _ in range(world)]
+                    dist.all_gather_object(mem_all, round(float(local_peak), 3))
+                else:
+                    mem_all = [round(float(local_peak), 3)]
                 rec = {
                     "event": "train_step", "step": global_step, "tokens_applied": tokens_applied,
                     "attempted_tokens": attempted_tokens, "total_tokens": total_tokens,
@@ -601,7 +664,8 @@ def main(argv: list[str] | None = None) -> int:
                     "tokens_per_sec_per_gpu": recent_tps / max(1, world),
                     "step_time_sec": step_time, "fwd_bwd_sec": fwd_bwd_sec,
                     "data_wait_sec": data_sec,
-                    "peak_mem_gib": (torch.cuda.max_memory_allocated(device) / 1024**3) if device.type == "cuda" else 0.0,
+                    "peak_mem_gib": local_peak,
+                    "gpu_mem_gb_all": [float(v) for v in mem_all],
                     "reserved_mem_gib": (torch.cuda.max_memory_reserved(device) / 1024**3) if device.type == "cuda" else 0.0,
                     "elapsed_sec": elapsed, "world_size": world, "rank": rank,
                     "mixture_tokens": mix_now,
@@ -612,6 +676,9 @@ def main(argv: list[str] | None = None) -> int:
                     except Exception:
                         rec["gpu_utilization_pct"] = None
                 log_line(rec)
+                if rank == 0:
+                    live_metric = live_metric_from_train_record(rec, total_steps=total_steps)
+                    emit_metric(live_metric)
                 next_log += log_every
                 if device.type == "cuda":
                     torch.cuda.reset_peak_memory_stats(device)
@@ -623,6 +690,28 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 ev.update({"event": "eval", "step": global_step, "tokens_applied": tokens_applied})
                 log_line(ev)
+                if rank == 0:
+                    base_metric = dict(live_metric) if live_metric is not None else {
+                        "step": global_step,
+                        "total_steps": total_steps,
+                        "stage": "pretrain",
+                        "tokens_seen": tokens_applied,
+                        "tokens_total": total_tokens,
+                    }
+                    base_metric["step"] = global_step
+                    base_metric["tokens_seen"] = tokens_applied
+                    base_metric["tokens_remaining"] = max(0, total_tokens - tokens_applied)
+                    live_eval = apply_eval_to_live_metric(base_metric, ev)
+                    try:
+                        val_loss_value = float(ev.get("val_loss"))
+                    except (TypeError, ValueError):
+                        val_loss_value = float("nan")
+                    if math.isfinite(val_loss_value):
+                        if best_val is None or val_loss_value < best_val:
+                            best_val = val_loss_value
+                        live_eval["best_val"] = best_val
+                    live_metric = live_eval
+                    emit_metric(live_eval)
                 next_eval += eval_every
             if tokens_applied >= next_save or tokens_applied >= total_tokens or wall_stop:
                 save_t0 = time.time()
@@ -680,6 +769,26 @@ def main(argv: list[str] | None = None) -> int:
             with open(out_dir / "run.json", "w", encoding="utf-8") as f:
                 json.dump(run_info, f, indent=2)
             log_line({"event": "done", **run_info})
+            final_live = dict(live_metric) if live_metric is not None else {
+                "step": global_step,
+                "total_steps": total_steps,
+                "stage": "pretrain",
+                "tokens_total": total_tokens,
+            }
+            final_live["step"] = global_step
+            final_live["tokens_seen"] = tokens_applied
+            final_live["tokens_remaining"] = max(0, total_tokens - tokens_applied)
+            if best_val is not None:
+                final_live["best_val"] = best_val
+            if not completed:
+                final_live["stopped_reason"] = stopped_reason
+            emit_done(final_live)
+    except Exception as exc:
+        if rank == 0:
+            emit_status(run_id=run_id, stage="pretrain", status="error",
+                        model=LIVE_MODEL_NAME, model_version=model_version,
+                        error=repr(exc)[:300])
+        raise
     finally:
         cleanup_distributed()
     return 0 if completed or stopped_reason in ("wall_time",) else 0

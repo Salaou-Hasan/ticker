@@ -13,6 +13,11 @@ if str(ROOT / "src") not in sys.path:
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
+from ticker.telemetry import begin_stage, emit_status, read_git_sha  # noqa: E402
+
+RUN_ID = "ticker-v0-corpus"
+STAGE = "corpus"
+
 
 def _find_input(paths: list[str], root: Path | None = None) -> Path | None:
     for pat in paths:
@@ -73,9 +78,19 @@ def main() -> int:
     ap.add_argument("--no-resume", action="store_true")
     args, extra = ap.parse_known_args()
 
+    begin_stage(
+        run_id=RUN_ID, stage=STAGE, status="preparing",
+        model="Ticker v0", model_version="ticker-v0",
+        git_sha=read_git_sha(ROOT),
+        detail="streaming six English sources with exact 1.2B token quotas",
+        tokens_total=1_200_000_000,
+    )
     tok = discover_tokenizer_dir()
     if tok is None:
         if not (ROOT / "tokenizer" / "tokenizer_config.json").exists():
+            emit_status(run_id=RUN_ID, stage=STAGE, status="error",
+                        model="Ticker v0", model_version="ticker-v0",
+                        detail="no tokenizer found locally or under /kaggle/input")
             raise SystemExit("no tokenizer found locally or under /kaggle/input")
         tok = ROOT / "tokenizer"
     out_dir = ROOT / "data" / "tokenized"
@@ -103,9 +118,19 @@ def main() -> int:
     old_argv = sys.argv
     sys.argv = [old_argv[0], *argv]
     try:
-        return build_main()
+        rc = build_main()
+    except Exception as exc:
+        emit_status(run_id=RUN_ID, stage=STAGE, status="error",
+                    model="Ticker v0", model_version="ticker-v0",
+                    detail=f"corpus builder crashed: {type(exc).__name__}")
+        raise
     finally:
         sys.argv = old_argv
+    emit_status(run_id=RUN_ID, stage=STAGE,
+                status="done" if rc == 0 else "error",
+                model="Ticker v0", model_version="ticker-v0",
+                detail="corpus complete" if rc == 0 else f"corpus builder exited with {rc}")
+    return rc
 
 
 if __name__ == "__main__":

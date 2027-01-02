@@ -10,7 +10,7 @@ replayed, so the dashboard jumps straight to the latest log step instead of
 counting up from step 1. Completed stages are archived to history.json once.
 
 Run:  python live_sync.py
-Env:  KAGGLE_KERNEL (default witherunin/chatbot-from-scratch-kaggle)
+Env:  KAGGLE_KERNEL (default hasansalaou/ticker-v0-pretrain)
       LIVE_METRICS_FILE (default metrics.json)
       LIVE_HISTORY_FILE (default dashboard/public/history.json)
 """
@@ -30,13 +30,45 @@ ensure_repo_on_path()
 from history_store import archive_run, load_archive  # noqa: E402
 from telemetry import build_run_payload, sanitize_json, write_json_atomic  # noqa: E402
 
-KERNEL = os.environ.get("KAGGLE_KERNEL", "witherunin/chatbot-from-scratch-kaggle")
+
+def _load_local_kaggle_token():
+    """Load KAGGLE_API_TOKEN from the git-ignored root .env when unset."""
+    if os.environ.get("KAGGLE_API_TOKEN"):
+        return
+    env_path = os.path.join(_ROOT, ".env")
+    if not os.path.exists(env_path):
+        return
+    try:
+        with open(env_path, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("KAGGLE_API_TOKEN="):
+                    value = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    if value:
+                        os.environ["KAGGLE_API_TOKEN"] = value
+                    return
+    except OSError:
+        pass
+
+
+_load_local_kaggle_token()
+KERNEL = os.environ.get("KAGGLE_KERNEL", "hasansalaou/ticker-v0-pretrain")
 OUT = os.environ.get("LIVE_METRICS_FILE", "metrics.json")
 HISTORY_OUT = os.environ.get("LIVE_HISTORY_FILE") or str(
     DASHBOARD_DIR / "public" / "history.json"
 )
 
-STAGE_ORDER = {"pretrain_512": 0, "pretrain_1024": 1, "pretrain_cont": 2, "sft": 3}
+STAGE_ORDER = {
+    "tokenizer": 0,
+    "corpus": 1,
+    "pretrain": 2,
+    "eval": 3,
+    "sft": 4,
+    "rl": 5,
+    # Legacy stages are retained so old archived live feeds still render.
+    "pretrain_512": 2,
+    "pretrain_1024": 2,
+    "pretrain_cont": 2,
+}
 FINAL_STAGE_RANK = max(STAGE_ORDER.values())
 
 META_FIELDS = (
@@ -110,15 +142,18 @@ def load_existing_state():
     raw_history = payload.get("history")
     history = []
     if isinstance(raw_history, list):
+        by_step = {}
         for item in raw_history:
             if not isinstance(item, dict):
                 continue
             try:
-                int(item.get("step"))
+                step = int(item.get("step"))
             except (TypeError, ValueError):
                 continue
-            history.append(item)
-        history.sort(key=lambda h: int(h.get("step", 0)))
+            # Keep the last record for a step: eval updates replace the train
+            # point in the live writer, but older files may contain both.
+            by_step[step] = item
+        history = [by_step[step] for step in sorted(by_step)]
     meta = {k: payload.get(k) for k in META_FIELDS if payload.get(k) is not None}
     if not meta.get("stage") and not history and not isinstance(payload.get("latest"), dict):
         return
@@ -274,6 +309,25 @@ def _is_terminal_stage(stage):
     return _stage_rank(stage) >= FINAL_STAGE_RANK
 
 
+def _history_group(stage):
+    """Stages whose metrics describe one continuous chart.
+
+    Final evaluation is part of the pretraining run rather than a new chart;
+    legacy pretraining phase names also belong to the same curve.
+    """
+    if stage in ("pretrain", "eval", "pretrain_512", "pretrain_1024", "pretrain_cont"):
+        return "pretrain"
+    return stage or "unknown"
+
+
+def _is_older_stage(line_stage, current_stage):
+    return bool(
+        line_stage
+        and current_stage
+        and _stage_rank(line_stage) < _stage_rank(current_stage)
+    )
+
+
 def _handle_live_run(line):
     try:
         obj = json.loads(line[len("LIVE_RUN "):])
@@ -284,27 +338,38 @@ def _handle_live_run(line):
     rid = obj.get("run_id") or obj.get("id")
     if not rid:
         return
-    new_session = False
+    reset_state = False
+    archive_before_reset = False
     with state_lock:
         cur_rid = state.get("run_id") or state["meta"].get("run_id")
         cur_stage = state["meta"].get("stage")
         line_stage = obj.get("stage")
-        stage_advanced = bool(
+        if _is_older_stage(line_stage, cur_stage):
+            # Replayed log prefix from an earlier pipeline stage; never let it
+            # wipe or downgrade the current training curve.
+            return
+        group_changed = bool(
             line_stage
             and cur_stage
-            and _stage_rank(line_stage) > _stage_rank(cur_stage)
+            and _history_group(line_stage) != _history_group(cur_stage)
         )
-        if (cur_rid and rid != cur_rid) or stage_advanced:
-            # A new notebook execution or stage started. Keep the archive,
-            # start live metrics fresh instead of mixing them with old data.
-            new_session = True
-            was_done = state.get("status") == "done" and bool(state["history"])
-        else:
-            was_done = False
-    if new_session and was_done:
+        rid_changed = bool(cur_rid and rid != cur_rid)
+        same_stage = bool(line_stage and line_stage == cur_stage)
+        has_history = bool(state["history"])
+        completed = state.get("status") == "done" and has_history
+        # A new chart group (prep -> pretrain -> SFT -> RL) starts fresh. A new
+        # run id for the *same* stage also starts fresh only when there is no
+        # partial curve to preserve or the prior run was completed. Resumed
+        # Kaggle sessions keep the same run id; this additionally protects
+        # against a changed notebook/session id during an interrupted run.
+        reset_state = group_changed or (
+            rid_changed and same_stage and (not has_history or completed)
+        )
+        archive_before_reset = reset_state and completed
+    if archive_before_reset:
         archive_current()
     with state_lock:
-        if new_session:
+        if reset_state:
             _reset_live_state({}, status="preparing")
         state["run_id"] = rid
         meta = dict(state["meta"])
@@ -314,7 +379,7 @@ def _handle_live_run(line):
         line_stage = obj.get("stage")
         cur_stage = meta.get("stage")
         if line_stage and (
-            new_session
+            reset_state
             or not cur_stage
             or _stage_rank(line_stage) >= _stage_rank(cur_stage)
         ):
@@ -328,31 +393,34 @@ def _handle_live_run(line):
 def _handle_live_status(s):
     if not isinstance(s, dict):
         return
-    new_session = False
+    reset_state = False
+    archive_before_reset = False
     with state_lock:
         cur_stage = state["meta"].get("stage")
         s_stage = s.get("stage")
-        if cur_stage and s_stage and _stage_rank(s_stage) < _stage_rank(cur_stage):
+        if _is_older_stage(s_stage, cur_stage):
             return  # replayed earlier stage
         incoming_rid = s.get("run_id")
         cur_rid = state.get("run_id") or state["meta"].get("run_id")
-        stage_advanced = bool(
+        group_changed = bool(
             s_stage
             and cur_stage
-            and _stage_rank(s_stage) > _stage_rank(cur_stage)
+            and _history_group(s_stage) != _history_group(cur_stage)
         )
-        if (incoming_rid and incoming_rid != cur_rid) or stage_advanced:
-            new_session = True
-            was_done = state.get("status") == "done" and bool(state["history"])
-        else:
-            was_done = False
-    if new_session and was_done:
+        rid_changed = bool(incoming_rid and incoming_rid != cur_rid)
+        same_stage = bool(s_stage and s_stage == cur_stage)
+        has_history = bool(state["history"])
+        completed = state.get("status") == "done" and has_history
+        reset_state = group_changed or (
+            rid_changed and same_stage and (not has_history or completed)
+        )
+        archive_before_reset = reset_state and completed
+    if archive_before_reset:
         archive_current()
     with state_lock:
-        if new_session:
-            _reset_live_state({}, status=s.get("status", "preparing"))
-            cur_stage = None
         incoming_rid = s.get("run_id")
+        if reset_state:
+            _reset_live_state({}, status=s.get("status", "preparing"))
         if incoming_rid:
             state["run_id"] = incoming_rid
         meta = dict(state["meta"])
@@ -362,15 +430,29 @@ def _handle_live_status(s):
             meta["model_version"] = s["model_version"]
         if state.get("run_id"):
             meta["run_id"] = state["run_id"]
-        if state["history"] and not new_session:
-            # Never wipe live history for a replayed "preparing" line.
-            state["meta"] = meta
-            return
-        if s_stage and (not cur_stage or _stage_rank(s_stage) >= _stage_rank(cur_stage) or new_session):
+        cur_stage = meta.get("stage")
+        if s_stage and (
+            reset_state
+            or not cur_stage
+            or _stage_rank(s_stage) >= _stage_rank(cur_stage)
+        ):
             meta["stage"] = s_stage
         meta.setdefault("model", "Ticker")
         state["meta"] = meta
-        state["status"] = s.get("status", "preparing")
+
+        incoming_status = s.get("status", "preparing")
+        current_status = state.get("status")
+        # A replayed "preparing" line must not downgrade an in-progress or
+        # completed curve. Explicit training/error/done statuses are allowed to
+        # update even when history exists (for example final evaluation).
+        if (
+            incoming_status == "preparing"
+            and state["history"]
+            and current_status in ("training", "done", "error", "data_ready")
+        ):
+            pass
+        else:
+            state["status"] = incoming_status
     mark_dirty(immediate=True)
 
 
@@ -379,64 +461,57 @@ def _handle_live_meta(new_meta):
         return False
     rid = new_meta.get("run_id")
     new_meta = dict(new_meta)
+    reset_state = False
+    archive_before_reset = False
     with state_lock:
         cur_rid = state.get("run_id") or state["meta"].get("run_id")
-        new_session = bool(rid and cur_rid and rid != cur_rid)
-    if new_session:
-        snapshot = _snapshot_state()
-        with state_lock:
-            was_done = state.get("status") == "done"
-        if snapshot["history"] and was_done:
-            archive_current()
-        with state_lock:
-            _reset_live_state({}, status="preparing")
-    if rid:
-        with state_lock:
-            state["run_id"] = rid
-        new_meta["run_id"] = rid
-    with state_lock:
         cur_stage = state["meta"].get("stage")
         new_stage = new_meta.get("stage")
-        if cur_stage and new_stage:
-            new_rank = _stage_rank(new_stage)
-            cur_rank = _stage_rank(cur_stage)
-            if new_rank < cur_rank:
-                # Replayed earlier stage from the log; ignore it.
-                return False
-            if new_rank > cur_rank:
-                # Forward stage transition: archive the finished stage, then
-                # start a fresh live chart for the next stage.
-                state["last_completed"] = _snapshot_state_locked()
-                had_history = bool(state["history"])
-                reset_to = dict(new_meta)
-            else:
-                had_history = False
-                reset_to = None
-                if new_stage == cur_stage:
-                    merged = dict(state["meta"])
-                    merged.update({k: v for k, v in new_meta.items() if v is not None})
-                    if rid:
-                        merged["run_id"] = rid
-                    state["meta"] = merged
-                    return True
-        elif not cur_stage:
-            state["meta"] = dict(new_meta)
-            return True
+        if _is_older_stage(new_stage, cur_stage):
+            # Replayed earlier stage from the log; caller skips its metrics.
+            return False
+        group_changed = bool(
+            new_stage
+            and cur_stage
+            and _history_group(new_stage) != _history_group(cur_stage)
+        )
+        rid_changed = bool(rid and cur_rid and rid != cur_rid)
+        same_stage = bool(new_stage and new_stage == cur_stage)
+        has_history = bool(state["history"])
+        completed = state.get("status") == "done" and has_history
+        reset_state = group_changed or (
+            rid_changed and same_stage and (not has_history or completed)
+        )
+        archive_before_reset = reset_state and completed
+        if reset_state and has_history:
+            state["last_completed"] = _snapshot_state_locked()
+    if archive_before_reset:
+        archive_current()
+    if rid:
+        new_meta["run_id"] = rid
+    with state_lock:
+        if reset_state:
+            _reset_live_state(dict(new_meta), status="preparing")
+            if rid:
+                state["run_id"] = rid
         else:
+            if rid:
+                state["run_id"] = rid
             merged = dict(state["meta"])
             merged.update({k: v for k, v in new_meta.items() if v is not None})
             if rid:
                 merged["run_id"] = rid
+            # Never let a replayed/older metadata object move the stage
+            # backwards; same-rank companion stages may update metadata.
+            cur_stage = merged.get("stage")
+            if new_stage and (
+                not cur_stage
+                or _stage_rank(new_stage) >= _stage_rank(cur_stage)
+            ):
+                merged["stage"] = new_stage
             state["meta"] = merged
-            return True
-    if reset_to is not None:
-        if had_history:
-            archive_current()
-        with state_lock:
-            _reset_live_state(reset_to, status="preparing")
-        mark_dirty(immediate=True)
-        return True
-    return False
+    mark_dirty(immediate=True)
+    return True
 
 
 def _snapshot_state_locked():
