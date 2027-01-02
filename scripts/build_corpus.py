@@ -6,11 +6,14 @@ manifest are kept and only unfinished categories are rebuilt.
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import json
+import random
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -131,6 +134,37 @@ def main() -> int:
                 "train_tokens": 0, "validation_tokens": 0, "test_tokens": 0,
             }
             dedup_reasons: dict[str, int] = {}
+            rng = random.Random(20270102 + sum(ord(c) for c in name))
+            samples: dict[str, list[dict]] = {
+                "accepted": [], "rejected_quality": [], "rejected_language": [],
+                "rejected_duplicate": [],
+            }
+            rejected_seen = collections.Counter()
+
+            def _reservoir(bucket: str, item: dict, limit: int = 3) -> None:
+                arr = samples[bucket]
+                n = rejected_seen[bucket]
+                rejected_seen[bucket] += 1
+                if len(arr) < limit:
+                    arr.append(item)
+                else:
+                    j = rng.randrange(n + 1)
+                    if j < limit:
+                        arr[j] = item
+
+            domain_counts: collections.Counter = collections.Counter()
+            raw_hist: collections.Counter = collections.Counter()
+            norm_hist: collections.Counter = collections.Counter()
+            tok_hist: collections.Counter = collections.Counter()
+            split_docs = {"train": 0, "validation": 0, "test": 0}
+            split_tokens = {"train": 0, "validation": 0, "test": 0}
+
+            def _bucket(value: int) -> str:
+                for edge in (256, 1024, 4096, 16384, 65536):
+                    if value < edge:
+                        return f"<{edge}"
+                return f">={65536}"
+
             status = "ok"
             try:
                 spec = SourceSpec(
@@ -155,11 +189,19 @@ def main() -> int:
                                       max_chars=data_cfg.max_doc_chars, domain=name)
                     if not q.accepted:
                         counters["rejected_quality"] += 1
+                        _reservoir("rejected_quality", {
+                            "record_id": rec["record_id"], "reason": q.reason,
+                            "flags": q.flags, "text": text[:300],
+                        })
                         continue
                     lang, conf, ok, lang_flags = language_check(
                         text, name, data_cfg.language_confidence_threshold)
                     if not ok:
                         counters["rejected_language"] += 1
+                        _reservoir("rejected_language", {
+                            "record_id": rec["record_id"], "language": lang,
+                            "confidence": round(float(conf), 4), "text": text[:300],
+                        })
                         continue
                     split = literal_split(rec["record_id"])
                     accepted, reason = dedup.check_and_add(rec["record_id"], text[:100_000], split)
@@ -167,11 +209,26 @@ def main() -> int:
                         counters["rejected_duplicate"] += 1
                         kind = reason.split(":", 1)[0]
                         dedup_reasons[kind] = dedup_reasons.get(kind, 0) + 1
+                        _reservoir("rejected_duplicate", {
+                            "record_id": rec["record_id"], "reason": reason, "text": text[:300],
+                        })
                         continue
                     ids = tokenizer.encode(text)
                     if len(ids) < data_cfg.min_doc_tokens:
                         counters["empty_tokens"] += 1
                         continue
+                    prov_id = rec.get("source_url_or_provenance_id") or ""
+                    domain = urlparse(prov_id).netloc if "://" in str(prov_id) else str(prov_id).split("/")[0]
+                    if domain:
+                        domain_counts[domain[:120]] += 1
+                    raw_hist[_bucket(len(rec["raw_text"]))] += 1
+                    norm_hist[_bucket(len(text))] += 1
+                    tok_hist[_bucket(len(ids))] += 1
+                    _reservoir("accepted", {
+                        "record_id": rec["record_id"], "split": split,
+                        "source": rec["source_dataset"], "tokens": len(ids),
+                        "text": text[:400],
+                    })
                     meta = {
                         "record_id": rec["record_id"],
                         "source": rec["source_dataset"],
@@ -193,6 +250,8 @@ def main() -> int:
                     written = writers[split].append_doc(ids, eos=True, meta=meta)
                     if written == 0:
                         continue
+                    split_docs[split] += 1
+                    split_tokens[split] += written
                     counters["accepted"] += 1
                     counters[f"accepted_{split}"] += 1
                     if counters["accepted"] % 2000 == 0:
@@ -246,6 +305,21 @@ def main() -> int:
                 "counters": counters,
                 "dedup_rejections": dedup_reasons,
                 "elapsed_sec": time.time() - t0,
+                "top_domains": domain_counts.most_common(20),
+                "length_histograms": {
+                    "raw_chars": dict(raw_hist),
+                    "normalized_chars": dict(norm_hist),
+                    "tokens": dict(tok_hist),
+                },
+                "split_integrity": {
+                    "documents": split_docs,
+                    "tokens": split_tokens,
+                    "total_stored_tokens": sum(split_tokens.values()),
+                    "tokens_match_writers": sum(split_tokens.values()) == sum(w.count for w in writers.values()),
+                    "all_splits_populated": all(split_docs[s] > 0 for s in ("train", "validation", "test")),
+                    "split_key": "record_id (document-level, no document split across splits)",
+                },
+                "samples": samples,
             }
             print(f"[{name}] {status} train={writers['train'].count-1}/{train_target} "
                   f"val={writers['validation'].count-1}/{val_target} "

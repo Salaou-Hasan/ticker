@@ -48,7 +48,24 @@ Run local tests with:
 python -m pytest -q
 ```
 
-Kaggle stages are built from tracked source into a self-contained notebook:
+Kaggle stages are built from tracked source into a self-contained notebook.
+The unified batch pipeline runs tokenizer training (if missing), exact corpus
+build, T4 preflight smoke/DDP/resume checks, and pretraining in one session:
+
+```bash
+python scripts/launch_kaggle.py --name ticker-v0-pretrain \
+  --title "Ticker V0 pretrain" --cmd python scripts/run_pipeline.py
+```
+
+Kaggle sessions are capped at ~12 hours, while the 1.2B-token run on T4 x2
+takes multiple sessions. The pipeline discovers complete tokenizer/corpus
+artifacts and the newest resumable `latest.pt` checkpoint under
+`/kaggle/input`, restores partial corpus state, and passes the remaining
+wall-clock budget to the training loop, which stops cleanly at a step boundary
+and saves checkpoints. Attach the previous run's output as a Kaggle dataset to
+continue automatically in the next session.
+
+Individual stages remain launchable:
 
 ```bash
 python scripts/launch_kaggle.py --name ticker-v0-tokenizer \

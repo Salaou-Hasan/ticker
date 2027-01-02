@@ -51,22 +51,30 @@
 
 ## Kaggle launch commands
 
+Unified batch pipeline (recommended): one kernel runs tokenizer (if missing),
+corpus build, T4 smoke/DDP/resume preflight, and pretraining with the remaining
+session wall budget. Re-launch with the previous output attached as a Kaggle
+dataset to skip completed stages and resume from `latest.pt`:
+
+```bash
+python scripts/launch_kaggle.py --name ticker-v0-pretrain \
+  --title "Ticker V0 pretrain" --cmd python scripts/run_pipeline.py
+```
+
+Individual stages remain available:
+
 ```bash
 python scripts/launch_kaggle.py --name ticker-v0-tokenizer \
   --title "Ticker v0 tokenizer" --cmd python scripts/run_tokenizer_stage.py
 
 python scripts/launch_kaggle.py --name ticker-v0-corpus \
-  --title "Ticker v0 corpus" --cmd python scripts/build_corpus.py
+  --title "Ticker v0 corpus" --cmd python scripts/kaggle_run_corpus.py
 
 python scripts/launch_kaggle.py --name ticker-v0-t4-smoke \
   --title "Ticker v0 T4 smoke" --cmd python scripts/t4_smoke.py --mode all
 
 python scripts/launch_kaggle.py --name ticker-v0-pretrain \
-  --title "Ticker v0 pretrain" --cmd \
-  python -m ticker.train.pretrain --config configs/pretrain.yaml \
-  --corpus-manifest data/tokenized/corpus_manifest.json \
-  --tokenizer-dir tokenizer --out-dir runs/pretrain \
-  --resume auto --max-wall-minutes 660
+  --title "Ticker v0 pretrain" --cmd python scripts/kaggle_run_pretrain.py
 ```
 
 ## Guardrails
