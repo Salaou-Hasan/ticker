@@ -77,6 +77,11 @@ python scripts/launch_kaggle.py --name ticker-v0-tokenizer \
 Next.js App Router dashboard for training metrics, benchmark results, run
 history, and live status.
 
+Production dashboard: <https://ticker-dashboard-app.vercel.app>. The Python
+metrics endpoint is served through
+<https://ticker.tail0f60e7.ts.net>; see `AGENTS.md` for the server/systemd
+deployment procedure.
+
 ```bash
 cd dashboard
 npm install

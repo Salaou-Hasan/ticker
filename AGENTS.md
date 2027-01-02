@@ -129,15 +129,59 @@ cached briefly in memory and served stale (`X-Metrics-Stale: 1`) if upstream is
 temporarily unavailable. History and benchmark routes can fall back to
 `dashboard/public/*.json`.
 
-## 6. Deployment notes (retained)
+## 6. Deployment notes
 
-- Dashboard is deployed on Vercel; `dashboard/production` is local Vercel CLI
-  state and must not be committed.
-- Python serving runs as user services on the server (`ticker-api.service`,
-  `ticker-live-sync.service`, `ticker-watchdog.service` naming from the prior
-  setup). Update paths/units when the fresh server layout is finalized.
-- Production metrics previously used a Tailscale Funnel endpoint; do not add
-  temporary tunnel URLs to committed config.
+### Vercel dashboard
+
+- The canonical CLI-linked project is `ticker-dashboard`
+  (`dashboard/.vercel/project.json`), with production URL
+  `https://ticker-dashboard-app.vercel.app`.
+- Deploy from `dashboard/` with `npx vercel deploy --prod --yes`.
+- Production Vercel env `METRICS_API_URL` is a secret and points at the
+  Tailscale Funnel metrics endpoint. `dashboard/production` is a local Vercel
+  OIDC token file and must remain untracked; `dashboard/.vercelignore`
+  excludes it from CLI uploads.
+- The separate GitHub-connected Vercel project named `dashboard` is not the
+  linked production project and was failing on the old root-directory setup;
+  do not confuse its deployment URLs with `ticker-dashboard`.
+
+### Python endpoint and live sync
+
+- SSH alias `ticker` reaches the server; the production checkout is
+  `/home/ticker/ticker` on `master`.
+- User systemd units are `ticker-api.service`,
+  `ticker-live-sync.service`, and `ticker-watchdog.service`.
+- `ticker-api.service` runs `/usr/bin/python3 serving/serve_api.py` with
+  `METRICS_FILE=/home/ticker/ticker/metrics.json` and
+  `CKPT=/home/ticker/ticker/no-model.pt` so metrics serving does not require
+  torch/model weights.
+- `ticker-live-sync.service` runs the venv Python
+  (`/home/ticker/ticker/venv/bin/python`), which has Kaggle CLI 2.2.6. Its
+  unit sets `KAGGLE_KERNEL=hasansalaou/ticker-v0-pretrain`,
+  `LIVE_METRICS_FILE`, `LIVE_HISTORY_FILE`, and a `PATH` containing the venv.
+- The server root `.env` is mode `0600` and supplies `KAGGLE_API_TOKEN`; it is
+  git-ignored and must never be copied into commits or unit files.
+- Tailscale Funnel serves `https://ticker.tail0f60e7.ts.net` and proxies it to
+  `http://127.0.0.1:8000`.
+
+Server update procedure:
+
+```bash
+ssh ticker
+cd ~/ticker
+systemctl --user stop ticker-watchdog ticker-live-sync ticker-api
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+mkdir -p logs/predeploy-$ts
+cp metrics.json dashboard/public/history.json logs/predeploy-$ts/
+git pull --ff-only origin master
+python3 -m py_compile serving/*.py core/*.py src/ticker/telemetry.py
+systemctl --user daemon-reload
+systemctl --user start ticker-api
+systemctl --user start ticker-live-sync
+systemctl --user start ticker-watchdog
+```
+
+Do not add temporary tunnel URLs or tokens to committed configuration.
 
 ## 7. Living change log
 
