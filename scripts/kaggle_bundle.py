@@ -84,6 +84,16 @@ try:
             pass
 except Exception:
     pass
+# Install lightweight runtime deps missing from the Kaggle image. Never touch torch/numpy.
+_missing = []
+for _mod, _pkg in [("langdetect", "langdetect==1.0.9"), ("yaml", "pyyaml==6.0.2")]:
+    try:
+        __import__(_mod)
+    except Exception:
+        _missing.append(_pkg)
+if _missing:
+    print("PIP INSTALL:", " ".join(_missing), flush=True)
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *_missing])
 cmd = {json.dumps(command)}
 print("RUN:", " ".join(cmd), flush=True)
 t0 = time.time()
