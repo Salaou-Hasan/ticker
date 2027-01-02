@@ -66,14 +66,14 @@ def language_check(text: str, domain: str, threshold: float = 0.90) -> tuple[str
         ok = domain in ("code_education", "math_stem", "technical_reference") and ascii_ratio > 0.98
         return "en" if ok else "unknown", 1.0 if ok else 0.0, ok, ["short_prose_route"]
     # For code/math, detect language on natural-language comments/strings/prose only.
-    sample = text[:20000]
+    sample = text[:4000]
     if domain in ("code_education", "math_stem"):
         prose = "\n".join(
             ln for ln in sample.split("\n")
             if ln.strip() and not re.match(r"^\s*(def |class |import |from |return |#include|[{}()\[\];=+\-*/<>]+$)", ln)
         )
         if len([c for c in prose if c.isalpha()]) >= 40:
-            sample = prose
+            sample = prose[:4000]
         ascii_ratio = sum(ord(c) < 128 for c in sample) / max(1, len(sample))
         if ascii_ratio > 0.995:
             return "en", 1.0, True, ["ascii_code_math_route"]
@@ -117,11 +117,16 @@ def quality_check(text: str, *, min_chars: int = 64, max_chars: int = 200_000,
 
 
 def literal_split(record_key: str) -> str:
-    """Deterministic document-level split; near-duplicates share key prefix in dedup."""
+    """Deterministic document-level split (1% validation, 1% test, 98% train).
+
+    The split key is the record provenance identity, which stays with the
+    document through tokenization; near-duplicate clusters are additionally
+    deduplicated globally before split assignment in the corpus builder.
+    """
     import hashlib
     bucket = int(hashlib.sha256(record_key.encode("utf-8")).hexdigest()[:8], 16) / 0xFFFFFFFF
-    if bucket < 0.005:
-        return "validation"
     if bucket < 0.010:
+        return "validation"
+    if bucket < 0.020:
         return "test"
     return "train"

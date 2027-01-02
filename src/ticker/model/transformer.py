@@ -75,16 +75,20 @@ class TransformerLM(nn.Module):
         out: dict[str, torch.Tensor] = {"logits": logits}
         if labels is not None:
             # FP32 cross entropy over all non-ignored next-token targets.
-            loss_sum = F.cross_entropy(
-                logits.float().reshape(-1, logits.size(-1)),
-                labels.reshape(-1),
-                ignore_index=-100,
-                reduction="sum",
-            )
-            n_tokens = (labels != -100).sum().clamp_min(1)
+            n_valid = (labels != -100).sum()
+            flat_logits = logits.float().reshape(-1, logits.size(-1))
+            flat_labels = labels.reshape(-1)
+            if n_valid.item() > 0:
+                loss_sum = F.cross_entropy(
+                    flat_logits, flat_labels, ignore_index=-100, reduction="sum",
+                )
+            else:
+                # Zero-loss path keeps DDP graphs valid when a rank has only dummy/padded blocks.
+                loss_sum = flat_logits.sum() * 0.0
+            n_tokens = n_valid.clamp_min(1)
             out["loss_sum"] = loss_sum
             out["loss"] = loss_sum / n_tokens
-            out["n_tokens"] = n_tokens.float()
+            out["n_tokens"] = n_valid.float()
         if not return_logits:
             out.pop("logits", None)
         return out

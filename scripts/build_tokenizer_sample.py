@@ -52,7 +52,7 @@ def main() -> int:
                     if len(text) < 64:
                         rejected["short"] += 1
                         continue
-                    split = literal_split(text[:512] + rec["record_id"])
+                    split = literal_split(rec["record_id"])
                     if split != "train":
                         continue
                     q = quality_check(text, min_chars=64, max_chars=200_000, domain=spec.category)
@@ -89,6 +89,8 @@ def main() -> int:
                 "status": status, "docs": cat_docs, "chars": cat_chars,
                 "scanned": scanned, "rejected": rejected,
                 "source": spec.source, "config": spec.config,
+                "revision": spec.revision, "license": spec.license,
+                "upstream": spec.upstream, "provenance": spec.provenance,
             }
             print(f"[{spec.category}] {status} docs={cat_docs} chars={cat_chars} "
                   f"rejected={rejected} elapsed={time.time()-t0:.1f}s", flush=True)

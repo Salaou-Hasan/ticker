@@ -129,11 +129,16 @@ def test_chat_template_and_assistant_only_masks(trained_tokenizer):
     # Find assistant start and check all prior labels are masked.
     a_pos = ids.index(ASSISTANT_ID)
     assert all(x == -100 for x in labels[:a_pos])
-    # Assistant content and assistant end-turn are trained, not masked.
-    assert labels[a_pos] == ASSISTANT_ID
+    # Role markers are never targets; assistant content and end-turn are targets.
+    assert ASSISTANT_ID not in labels
     trained = [x for x in labels if x != -100]
     assert trained[-1] == END_TURN_ID
+    assert END_TURN_ID in labels
     assert sum(x != -100 for x in labels) >= 5
+    # Next-token alignment: label at position t must equal ids[t+1] when trained.
+    for t, lab in enumerate(labels):
+        if lab != -100:
+            assert lab == ids[t + 1]
 
 
 def test_filters_clean_language_quality():

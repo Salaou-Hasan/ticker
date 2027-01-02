@@ -130,6 +130,10 @@ temporarily unavailable. History and benchmark routes can fall back to
 
 ## 7. Living change log
 
+- 2027-01-02: Implemented tokenizer, streaming six-source data pipeline with
+  exact 1.2B token caps, resumable FP16 DDP pretraining with exact token
+  accounting, SFT data/training, and generation. Added Kaggle tokenizer stage
+  driver and updated docs. Committed and pushed to `origin/master`.
 - 2027-01-02: Reset repository to a fresh baseline. Kept `dashboard/`,
   `serving/`, local `.env`/dashboard env files; removed legacy model, training,
   data, benchmarks, notebooks, scripts, tests, and docs. Added root

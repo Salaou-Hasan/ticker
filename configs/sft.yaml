@@ -1,7 +1,7 @@
 # SFT is staged after base-model evaluation. Template is fixed now.
 stage: sft
 run_id: ticker-v0-sft-1
-base_checkpoint: checkpoints/pretrain-final.pt
+base_checkpoint: runs/pretrain/checkpoints/final.pt
 seed: 42
 precision: fp16
 max_seq_len: 4096
@@ -12,7 +12,26 @@ mixture:
   smol_smoltalk: 0.60
   oasst1_en: 0.25
   openthoughts3_verified: 0.15
+batch:
+  micro_batch_per_gpu: 1
+  grad_accum_steps: 4
+  sequence_length: 4096
 optimizer:
   lr: 5.0e-5
-  warmup_fraction: 0.03
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
   weight_decay: 0.1
+  grad_clip: 1.0
+  warmup_fraction: 0.03
+  min_lr_ratio: 0.1
+epochs: 2
+max_tokens: 150000000
+logging:
+  log_every_steps: 20
+  eval_every_steps: 200
+checkpoint:
+  save_every_steps: 200
+  dir: checkpoints
+tokenizer_dir: tokenizer
+sft_data_dir: data/sft
+out_dir: runs/sft

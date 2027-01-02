@@ -1,4 +1,5 @@
 # Exact English-only pretraining mixture (targets are final-tokenizer tokens).
+# Dataset revisions are pinned to immutable Hugging Face commit SHAs.
 language: en
 vocab_size: 32768
 sequence_length: 4096
@@ -12,36 +13,80 @@ categories:
     source: mlfoundations/dclm-baseline-1.0
     config: null
     split: train
+    revision: a3b142c183aebe5af344955ae20836eb34dcf69b
+    license: cc-by-4.0
+    upstream: Common Crawl / DCLM-Pool
+    provenance: >-
+      DCLM-Baseline 1.0 (DataComp-LM). English web text filtered by the DCLM
+      baseline pipeline; sourced from DCLM-Pool derived from Common Crawl.
+      CC BY 4.0 per dataset card; underlying crawls retain Common Crawl terms.
   educational_web:
     share: 0.250
     target_tokens: 300000000
     source: HuggingFaceFW/fineweb-edu
     config: sample-10BT
     split: train
+    revision: 87f09149ef4734204d70ed1d046ddc9ca3f2b8f9
+    license: odc-by
+    upstream: FineWeb / Common Crawl
+    provenance: >-
+      FineWeb-Edu sample-10BT. High educational-quality English web text
+      (score >= 3) filtered from FineWeb; ODC-BY 1.0 plus Common Crawl terms.
   math_stem:
     share: 0.105
     target_tokens: 126000000
     source: HuggingFaceTB/finemath
     config: finemath-4plus
     split: train
+    revision: e92b25a616738fe95dc186b64dfb19f9c8525594
+    license: odc-by
+    upstream: Common Crawl
+    provenance: >-
+      FineMath-4+ educational math/STEM subset derived from Common Crawl;
+      ODC-BY per dataset card; preserve FineMath attribution and crawl terms.
   code_education:
     share: 0.095
     target_tokens: 114000000
-    source: HuggingFaceTB/smollm-corpus
-    config: python-edu
+    source: Avelina/python-edu-cleaned
+    config: null
     split: train
+    revision: 3fedf55e02e72dd1fd68963f991f5e91adcb0f8d
+    license: odc-by
+    upstream: The Stack v2 / Software Heritage / GitHub
+    provenance: >-
+      Text-bearing cleaned mirror of HuggingFaceTB/smollm-corpus python-edu
+      (subset scored >= 4 by python-edu-scorer; original corpus revision
+      3ba9d605774198c5868892d7a8deda78031a781f). Substituted because the
+      upstream SmolLM-Corpus python-edu config ships metadata only; this mirror
+      stores the original file text. ODC-BY per card, with upstream The Stack
+      v2 code licenses and repository-level obligations retained.
   technical_reference:
     share: 0.075
     target_tokens: 90000000
-    source: curated_technical_reference
-    config: null
+    source: allenai/peS2o
+    config: v2
     split: train
+    revision: 636a503e44a3ca1b58e01fb61eab0825cd574de0
+    license: odc-by
+    upstream: Semantic Scholar S2ORC open-access papers
+    provenance: >-
+      peS2o v2 open-access scientific/technical papers (S2ORC-derived),
+      ODC-BY per dataset card. Used as the curated technical/scientific
+      reference category with per-record source identity preserved.
   synthetic_education:
     share: 0.075
     target_tokens: 90000000
     source: HuggingFaceTB/smollm-corpus
     config: cosmopedia-v2
     split: train
+    revision: 3ba9d605774198c5868892d7a8deda78031a781f
+    license: odc-by
+    upstream: Cosmopedia v2 synthetic (Mixtral-8x7B-Instruct generation)
+    provenance: >-
+      Cosmopedia v2 synthetic textbooks/blog posts/stories. Only the generated
+      `text` field is used for pretraining; prompts and metadata are not
+      trained on. ODC-BY per SmolLM-Corpus card; synthetic content remains a
+      minority and is quality-filtered.
 tokenizer_train_sample_tokens: 200000000
 language_confidence_threshold: 0.90
 min_doc_chars: 64

@@ -13,8 +13,41 @@ serving/    Python stdlib HTTP API, Kaggle live-log sync, terminal chat, watchdo
 ```
 
 All previous training, model, data, benchmark, notebook, script, test, and docs
-code was removed for the fresh start. No model or training code exists in the
-repository yet.
+code was removed for the fresh start. The new from-scratch pipeline lives under
+`src/ticker/`, `scripts/`, `configs/`, and `tests/`.
+
+## From-scratch model pipeline
+
+- `src/ticker/model/` — 151,026,432-parameter tied-embedding decoder
+  (20 layers, d_model=768, 12 query / 4 KV heads, head_dim=64, SwiGLU FFN=2048,
+  RoPE, RMSNorm, context 4096) with PyTorch SDPA attention.
+- `src/ticker/tokenizer/` — byte-level BPE (32,768 vocab) with the eight chat
+  special tokens and assistant-only SFT masking template.
+- `src/ticker/data/` — source registry/streaming adapters, cleaning and
+  English filters, SQLite exact + MinHash dedup, uint16 packed token streams,
+  and SFT conversation preparation.
+- `src/ticker/train/` — DDP/FP16 GradScaler pretraining loop with exact token
+  accounting and resumable checkpoints, plus SFT training.
+- `src/ticker/inference/` — deterministic/stochastic generation and chat CLI.
+- `configs/` — `model.yaml`, `data.yaml` (exact 1.2B mixture), `pretrain.yaml`,
+  `sft.yaml`.
+- `scripts/` — Kaggle bundle/launch helpers plus tokenizer, corpus, and SFT
+  data builders. Generated `data/`, `runs/`, `tokenizer_sample/`, and `audit/`
+  artifacts stay git-ignored.
+
+Run local tests with:
+
+```bash
+python -m pytest -q
+```
+
+Kaggle stages are built from tracked source into a self-contained notebook:
+
+```bash
+python scripts/launch_kaggle.py --name ticker-v0-tokenizer \
+  --title "Ticker v0 tokenizer" --wait --timeout-min 600 -- \
+  python scripts/run_tokenizer_stage.py
+```
 
 ## Dashboard
 
