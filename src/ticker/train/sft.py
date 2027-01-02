@@ -28,30 +28,55 @@ def _autocast(device, enabled: bool):
 
 
 class SFTDataset:
+    """Indexed, lazy JSONL dataset; retains only offsets and token counts in RAM."""
+
     def __init__(self, path: str | Path, max_seq_len: int = 4096):
         self.path = Path(path)
         self.max_seq_len = max_seq_len
-        self.rows: list[dict[str, Any]] = []
-        with open(self.path, encoding="utf-8") as f:
-            for line in f:
-                if line.strip():
-                    row = json.loads(line)
-                    ids = row["input_ids"][:max_seq_len]
-                    labels = row["labels"][:max_seq_len]
-                    if len(ids) == 0:
-                        continue
-                    if not any(x != -100 for x in labels):
-                        continue
-                    self.rows.append({
-                        "id": row.get("id"), "source": row.get("source"),
-                        "input_ids": ids, "labels": labels,
-                    })
+        self.index: list[dict[str, Any]] = []
+        self._fh = None
+        with open(self.path, "rb") as f:
+            while True:
+                offset = f.tell()
+                line = f.readline()
+                if not line:
+                    break
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                labels = row["labels"][:max_seq_len]
+                ids = row["input_ids"][:max_seq_len]
+                if len(ids) == 0 or not any(x != -100 for x in labels):
+                    continue
+                self.index.append({
+                    "id": row.get("id"), "source": row.get("source"),
+                    "split": row.get("split"), "offset": offset,
+                    "byte_len": len(line),
+                    "n_tokens": sum(1 for x in labels if x != -100),
+                })
 
     def __len__(self) -> int:
-        return len(self.rows)
+        return len(self.index)
+
+    def token_count(self) -> int:
+        return sum(r["n_tokens"] for r in self.index)
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
-        return self.rows[idx]
+        meta = self.index[idx]
+        if self._fh is None:
+            self._fh = open(self.path, "rb")
+        self._fh.seek(meta["offset"])
+        row = json.loads(self._fh.read(meta["byte_len"]))
+        return {
+            "id": meta["id"], "source": meta["source"],
+            "input_ids": row["input_ids"][:self.max_seq_len],
+            "labels": row["labels"][:self.max_seq_len],
+        }
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_fh"] = None
+        return state
 
 
 def collate_sft(batch: list[dict[str, Any]], pad_id: int = 0) -> tuple[torch.Tensor, torch.Tensor]:
@@ -138,9 +163,9 @@ def train_sft(cfg: dict, *, base_checkpoint: str | Path, tokenizer_hash: str = "
     if len(train_ds) == 0:
         raise SystemExit(f"empty SFT training split at {data_dir / 'train.jsonl'}")
     if smoke:
-        train_ds.rows = train_ds.rows[:min(len(train_ds.rows), 32)]
-        if len(val_ds.rows) > 8:
-            val_ds.rows = val_ds.rows[:8]
+        train_ds.index = train_ds.index[:min(len(train_ds.index), 32)]
+        if len(val_ds.index) > 8:
+            val_ds.index = val_ds.index[:8]
 
     model = TransformerLM(model_cfg).to(device)
     state = base_payload["model"]
@@ -181,11 +206,8 @@ def train_sft(cfg: dict, *, base_checkpoint: str | Path, tokenizer_hash: str = "
     epochs = int(cfg.get("epochs", 1)) if not smoke else 1
     step = 0
     tokens_applied = 0
-    starts = [0]
     max_tokens = int(cfg.get("max_tokens", 0)) if not smoke else 4096
-    tokens_per_epoch = sum(
-        sum(1 for x in r["labels"] if x != -100) for r in train_ds.rows
-    )
+    tokens_per_epoch = train_ds.token_count()
     total_budget = max_tokens if max_tokens > 0 else max(1, tokens_per_epoch * epochs)
     log_every = int(cfg.get("logging", {}).get("log_every_steps", 20))
     eval_every = int(cfg.get("logging", {}).get("eval_every_steps", 200))
@@ -199,25 +221,31 @@ def train_sft(cfg: dict, *, base_checkpoint: str | Path, tokenizer_hash: str = "
         "tokenizer_sha256": tokenizer_hash, "hardware": hardware_summary(),
         "assistant_only_loss": bool(cfg.get("assistant_only_loss", True)),
     }
+    resume_epoch = 0
+    resume_step_in_epoch = 0
     if resume:
         payload = load_checkpoint(resume, model=model, optimizer=optimizer, scaler=scaler,
                                   rank=rank, world=world)
         step = int(payload["global_step"])
         tokens_applied = int(payload["tokens_applied"])
+        sampler = payload.get("sampler_state") or {}
+        resume_epoch = int(sampler.get("epoch", 0))
+        resume_step_in_epoch = int(sampler.get("step_in_epoch", 0))
 
     model.train()
-    order = list(range(len(train_ds)))
-    rng = torch.Generator().manual_seed(seed)
     done = False
     for epoch in range(epochs):
-        perm = torch.randperm(len(order), generator=rng).tolist()
-        order = [order[i] for i in perm]
+        if epoch < resume_epoch:
+            continue
+        rng = torch.Generator().manual_seed(seed + epoch)
+        order = torch.randperm(len(train_ds), generator=rng).tolist()
         # Every rank gets a contiguous distinct shard per optimizer step.
         total_blocks = len(order)
         pos_per_step = world * micro * accum
         # Drop the final incomplete step so every rank runs identical DDP steps.
         n_steps = total_blocks // pos_per_step
-        for s in range(n_steps):
+        start_s = resume_step_in_epoch if epoch == resume_epoch else 0
+        for s in range(start_s, n_steps):
             if max_tokens and tokens_applied >= max_tokens:
                 done = True
                 break
@@ -284,7 +312,7 @@ def train_sft(cfg: dict, *, base_checkpoint: str | Path, tokenizer_hash: str = "
                     ckpt_dir / "latest.pt", model=model, optimizer=optimizer, scaler=scaler,
                     tokens_applied=tokens_applied, global_step=step,
                     attempted_tokens=tokens_applied, model_cfg=model_config_to_dict(model_cfg),
-                    train_cfg=train_cfg_snapshot, sampler_state={"epoch": epoch, "step_in_epoch": s},
+                    train_cfg=train_cfg_snapshot, sampler_state={"epoch": epoch, "step_in_epoch": s + 1},
                     rank=rank, world=world, extra=extra,
                 )
                 if world > 1:
@@ -298,7 +326,7 @@ def train_sft(cfg: dict, *, base_checkpoint: str | Path, tokenizer_hash: str = "
         ckpt_dir / "final.pt", model=model, optimizer=optimizer, scaler=scaler,
         tokens_applied=tokens_applied, global_step=step, attempted_tokens=tokens_applied,
         model_cfg=model_config_to_dict(model_cfg), train_cfg=train_cfg_snapshot,
-        sampler_state={"epoch": epochs, "step": step}, rank=rank, world=world, extra=extra,
+        sampler_state={"epoch": epochs, "step_in_epoch": 0}, rank=rank, world=world, extra=extra,
     )
     summary = {
         "stage": "sft", "steps": step, "tokens_applied": tokens_applied,

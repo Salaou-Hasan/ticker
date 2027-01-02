@@ -154,13 +154,20 @@ def _assemble_tree(nodes: dict[str, dict]) -> list[dict[str, str]] | None:
     return msgs
 
 
-def prepare_sft_examples(tokenizer: TickerTokenizer, *, max_examples_per_source: int | None = None,
-                         max_len: int = 4096) -> tuple[list[dict], dict]:
-    """Stream, filter, dedup, and assistant-mask SFT examples."""
+def iter_prepared_sft_examples(tokenizer: TickerTokenizer, *, max_examples_per_source: int | None = None,
+                               max_len: int = 4096, stats: dict[str, Any] | None = None) -> Iterator[dict]:
+    """Stream, filter, dedup, and assistant-mask SFT examples.
+
+    Memory bounded: only the dedup digest set, family split map, and per-source
+    counters are retained. `stats` is updated in place so callers can persist
+    results after the iterator is exhausted.
+    """
+    if stats is None:
+        stats = {}
+    stats.setdefault("sources", {})
     seen: set[str] = set()
     family_split: dict[str, str] = {}
-    examples: list[dict] = []
-    stats: dict[str, Any] = {"sources": {}}
+    total = 0
     for name in SFT_SOURCES:
         accepted = 0
         rejected = {"quality": 0, "language": 0, "dedup": 0, "format": 0}
@@ -211,12 +218,72 @@ def prepare_sft_examples(tokenizer: TickerTokenizer, *, max_examples_per_source:
                 family_split[family] = split
             ex.update({"id": item["record_id"], "source": name, "split": split,
                        "family_hash": family})
-            examples.append(ex)
             accepted += 1
+            total += 1
+            yield ex
+            if accepted % 2000 == 0:
+                print(f"[sft:{name}] scanned={seen_source} accepted={accepted}",
+                      flush=True)
         stats["sources"][name] = {
             "scanned": seen_source, "accepted": accepted, "rejected": rejected,
             "license": SFT_SOURCES[name]["license"],
         }
         print(f"[sft:{name}] seen={seen_source} accepted={accepted} rejected={rejected}", flush=True)
-    stats["total_examples"] = len(examples)
+    stats["total_examples"] = total
+
+
+def prepare_sft_examples(tokenizer: TickerTokenizer, *, max_examples_per_source: int | None = None,
+                         max_len: int = 4096) -> tuple[list[dict], dict]:
+    """In-memory convenience wrapper (tests/small slices only)."""
+    stats: dict[str, Any] = {}
+    examples = list(iter_prepared_sft_examples(
+        tokenizer, max_examples_per_source=max_examples_per_source,
+        max_len=max_len, stats=stats))
     return examples, stats
+
+
+def build_sft_dataset_files(tokenizer: TickerTokenizer, out_dir: str | Path, *,
+                            max_examples_per_source: int | None = None,
+                            max_len: int = 4096,
+                            tokenizer_hash: str | None = None) -> dict[str, Any]:
+    """Stream accepted SFT examples straight to split JSONL files and manifest."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    splits = ("train", "validation", "test")
+    tmp_paths = {s: out / f".{s}.jsonl.tmp" for s in splits}
+    files: dict[str, Any] = {}
+    for s in splits:
+        files[s] = open(tmp_paths[s], "w", encoding="utf-8")
+    counts = {s: 0 for s in splits}
+    stats: dict[str, Any] = {}
+    try:
+        for ex in iter_prepared_sft_examples(
+            tokenizer, max_examples_per_source=max_examples_per_source,
+            max_len=max_len, stats=stats,
+        ):
+            split = ex["split"]
+            files[split].write(json.dumps(ex, ensure_ascii=False) + "\n")
+            counts[split] += 1
+            if sum(counts.values()) % 5000 == 0:
+                print(f"[sft] written={counts}", flush=True)
+    finally:
+        for f in files.values():
+            f.close()
+    digests = {}
+    for s in splits:
+        final = out / f"{s}.jsonl"
+        tmp_paths[s].replace(final)
+        h = hashlib.sha256()
+        with open(final, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        digests[s] = h.hexdigest()
+    manifest = {
+        "tokenizer_sha256": tokenizer_hash or tokenizer.meta.get("tokenizer_sha256"),
+        "max_len": max_len,
+        "splits": counts,
+        "stats": stats,
+        "files": digests,
+    }
+    (out / "sft_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest
