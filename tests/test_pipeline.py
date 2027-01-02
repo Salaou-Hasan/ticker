@@ -149,6 +149,9 @@ def test_filters_clean_language_quality():
     assert en_ok[0] == "en" and en_ok[2]
     fr = language_check("Ceci est un paragraphe en français qui parle de science et d'histoire avec beaucoup de mots.", "general_web")
     assert not fr[2]
+    # Pure-ASCII French code comments must still be rejected by the ASCII route.
+    fr_code = "# Ceci est un commentaire en francais qui explique ce que fait la fonction avec beaucoup de mots simples\ndef f():\n    return 1\n"
+    assert not language_check(fr_code, "code_education")[2]
     assert quality_check("short", min_chars=64).accepted is False
     assert quality_check(("line\n" * 20), min_chars=10).accepted is False
     assert quality_check("password = 'supersecretvalue12345' " + "word " * 50, min_chars=10).accepted is False

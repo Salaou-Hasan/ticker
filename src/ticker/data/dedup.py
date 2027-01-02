@@ -145,6 +145,23 @@ class DedupStore:
             self._pending = 0
         return True, "accepted"
 
+    def remove_record_prefix(self, prefix: str) -> int:
+        """Remove dedup entries for records with record_id starting with prefix.
+
+        Used to roll back a partially completed category before rebuilding it
+        after an interrupted run; completed categories are untouched.
+        """
+        like = prefix + "%"
+        ids = [r[0] for r in self.conn.execute(
+            "SELECT record_id FROM docs WHERE record_id LIKE ?", (like,)).fetchall()]
+        if ids:
+            self.conn.executemany("DELETE FROM bands WHERE record_id=?", [(i,) for i in ids])
+            self.conn.executemany("DELETE FROM docs WHERE record_id=?", [(i,) for i in ids])
+        self.conn.execute("DELETE FROM exact WHERE record_id LIKE ?", (like,))
+        self.conn.commit()
+        self._pending = 0
+        return len(ids)
+
     def stats(self) -> dict:
         exact = self.conn.execute("SELECT COUNT(*) FROM exact").fetchone()[0]
         docs = self.conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0]

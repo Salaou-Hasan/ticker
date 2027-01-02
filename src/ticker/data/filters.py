@@ -65,7 +65,8 @@ def language_check(text: str, domain: str, threshold: float = 0.90) -> tuple[str
         ascii_ratio = sum(ord(c) < 128 for c in text) / max(1, len(text))
         ok = domain in ("code_education", "math_stem", "technical_reference") and ascii_ratio > 0.98
         return "en" if ok else "unknown", 1.0 if ok else 0.0, ok, ["short_prose_route"]
-    # For code/math, detect language on natural-language comments/strings/prose only.
+    # For code/math, detect language on natural-language comments/prose only;
+    # symbol-heavy snippets with almost no prose use an ASCII route instead.
     sample = text[:4000]
     if domain in ("code_education", "math_stem"):
         prose = "\n".join(
@@ -74,9 +75,10 @@ def language_check(text: str, domain: str, threshold: float = 0.90) -> tuple[str
         )
         if len([c for c in prose if c.isalpha()]) >= 40:
             sample = prose[:4000]
-        ascii_ratio = sum(ord(c) < 128 for c in sample) / max(1, len(sample))
-        if ascii_ratio > 0.995:
-            return "en", 1.0, True, ["ascii_code_math_route"]
+        else:
+            ascii_ratio = sum(ord(c) < 128 for c in sample) / max(1, len(sample))
+            if ascii_ratio > 0.995:
+                return "en", 1.0, True, ["ascii_code_math_route"]
     try:
         probs = detect_langs(sample)
     except Exception:

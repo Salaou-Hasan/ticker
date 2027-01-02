@@ -168,7 +168,7 @@ def run_overfit(out_path: Path) -> dict:
     return result
 
 
-def run_ddp_check(out_path: Path) -> dict:
+def run_ddp_check(out_path: Path, *, skip_full_model: bool = False) -> dict:
     rank = int(os.environ.get("RANK", 0))
     world = int(os.environ.get("WORLD_SIZE", 1))
     local_rank = int(os.environ.get("LOCAL_RANK", 0))
@@ -208,6 +208,20 @@ def run_ddp_check(out_path: Path) -> dict:
         "toy_ddp_max_grad_diff": max_diff,
         "toy_ddp_pass": max_diff < 1e-4,
     }
+    if skip_full_model:
+        if world > 1:
+            all_ok = torch.tensor([1.0 if result["toy_ddp_pass"] else 0.0], device=device)
+            dist.all_reduce(all_ok, op=dist.ReduceOp.MIN)
+            result["all_ranks_ok"] = bool(all_ok.item() > 0)
+        else:
+            result["all_ranks_ok"] = bool(result["toy_ddp_pass"])
+        if rank == 0:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        print(json.dumps(result, indent=2), flush=True)
+        if world > 1:
+            dist.destroy_process_group()
+        return result
     # Full-model DDP one step at seq=1024 (checks both GPUs compute distinct data).
     cfg = load_model_config(ROOT / "configs" / "model.yaml")
     torch.manual_seed(42)
@@ -333,6 +347,7 @@ def main() -> int:
                     default="all")
     ap.add_argument("--out-dir", default=str(ROOT / "audit" / "t4_smoke"))
     ap.add_argument("--nproc", type=int, default=2)
+    ap.add_argument("--skip-full-model", action="store_true")
     args = ap.parse_args()
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -341,7 +356,7 @@ def main() -> int:
     elif args.mode == "overfit":
         run_overfit(out_dir / "overfit.json")
     elif args.mode == "ddp-check":
-        run_ddp_check(out_dir / "ddp.json")
+        run_ddp_check(out_dir / "ddp.json", skip_full_model=args.skip_full_model)
     elif args.mode == "pretrain-smoke":
         run_pretrain_smoke(out_dir, nproc=args.nproc)
     else:

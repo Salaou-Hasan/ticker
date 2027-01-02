@@ -135,9 +135,7 @@ def resolve_resume_path(value: str | None, out_dir: Path) -> Path | None:
     candidates = [out_dir / "checkpoints" / "latest.pt"]
     input_root = Path("/kaggle/input")
     if input_root.exists():
-        for pat in ("*/latest.pt", "*/*/latest.pt", "*/*/*/latest.pt",
-                    "*/checkpoints/latest.pt", "*/*/checkpoints/latest.pt"):
-            candidates.extend(sorted(input_root.glob(pat), reverse=True))
+        candidates.extend(sorted(input_root.rglob("latest.pt"), reverse=True))
     existing = [p for p in candidates if p.exists()]
     if not existing:
         return None

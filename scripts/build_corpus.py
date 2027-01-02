@@ -102,8 +102,15 @@ def main() -> int:
                 continue
             if args.resume and name in manifest.get("categories", {}) and manifest["categories"][name].get("quota_met"):
                 print(f"[{name}] already complete; keeping resumed shards", flush=True)
+                if name not in report["categories"]:
+                    report["categories"][name] = {
+                        **manifest["categories"][name], "resumed": True,
+                    }
                 continue
             t0 = time.time()
+            removed = dedup.remove_record_prefix(f"{name}:")
+            if removed:
+                print(f"[{name}] cleared {removed} dedup entries from interrupted prior attempt", flush=True)
             if args.max_train_tokens:
                 train_target = args.max_train_tokens
                 val_target = max(4096, args.max_train_tokens // 20)
