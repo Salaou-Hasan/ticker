@@ -259,3 +259,19 @@ def test_pipeline_emits_pretrain_identity(capsys):
     assert payload["stage"] == "pretrain"
     assert payload["run_id"] == "ticker-v0-pretrain-1p2b"
     assert payload["status"] == "preparing"
+
+
+def test_pipeline_begin_stage_flattens_metadata(capsys):
+    pipeline = _load_module("run_pipeline_begin_under_test", "scripts/run_pipeline.py")
+    pipeline._begin_stage(
+        "corpus",
+        meta={"detail": "building corpus", "tokens_total": 1_200_000_000},
+    )
+    out = capsys.readouterr().out
+    meta_line = next(line for line in out.splitlines() if line.startswith("LIVE_META "))
+    payload = json.loads(meta_line.split(" ", 1)[1])
+    assert payload["stage"] == "corpus"
+    assert payload["run_id"] == "ticker-v0-corpus"
+    assert payload["detail"] == "building corpus"
+    assert payload["tokens_total"] == 1_200_000_000
+    assert "meta" not in payload

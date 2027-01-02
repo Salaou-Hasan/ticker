@@ -50,11 +50,18 @@ def _stage_status(stage: str, status: str, **extra: object) -> None:
                 model="Ticker v0", model_version="ticker-v0", **extra)
 
 
-def _begin_stage(stage: str, status: str = "preparing", **meta: object) -> None:
+def _begin_stage(
+    stage: str,
+    status: str = "preparing",
+    meta: dict[str, object] | None = None,
+    **extra: object,
+) -> None:
+    fields: dict[str, object] = dict(meta or {})
+    fields.update(extra)
     run_id = _pretrain_run_id() if stage == "pretrain" else f"ticker-v0-{stage}"
     begin_stage(run_id=run_id, stage=stage, status=status,
                 model="Ticker v0", model_version="ticker-v0",
-                git_sha=read_git_sha(ROOT), **meta)
+                git_sha=read_git_sha(ROOT), **fields)
 
 
 def _run(cmd: list[str], *, env: dict[str, str] | None = None) -> int:
