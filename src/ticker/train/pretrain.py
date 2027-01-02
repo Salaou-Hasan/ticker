@@ -506,7 +506,10 @@ def main(argv: list[str] | None = None) -> int:
             retry = 0
             while True:
                 attempt_t0 = time.time()
-                lr = lr_at_tokens(tokens_applied, total_tokens, peak_lr, warmup_frac, min_lr_ratio)
+                lr = lr_at_tokens(
+                    min(total_tokens, tokens_applied + global_tokens),
+                    total_tokens, peak_lr, warmup_frac, min_lr_ratio,
+                )
                 last_lr = lr
                 set_lr(optimizer, lr)
                 optimizer.zero_grad(set_to_none=True)

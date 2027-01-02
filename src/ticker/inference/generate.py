@@ -50,8 +50,14 @@ def generate(
     stop_token_ids: set[int] | None = None,
     seed: int | None = None,
     device: str | torch.device = "cpu",
+    allow_context_truncation: bool = False,
 ) -> list[int]:
-    """Autoregressive generation with context-limit truncation and EOS stopping."""
+    """Autoregressive generation with explicit context-limit policy and EOS stopping.
+
+    If the prompt exceeds max_seq_len, raises ValueError unless the caller
+    explicitly opts into left truncation (raw-token truncation is unsafe for
+    chat traces; use fit_chat_messages for conversations).
+    """
     if not input_ids:
         raise ValueError("input_ids must not be empty")
     stop = set(stop_token_ids if stop_token_ids is not None else {EOS_ID, END_TURN_ID})
@@ -59,6 +65,11 @@ def generate(
     if seed is not None:
         gen.manual_seed(seed)
     max_len = model.cfg.max_seq_len
+    if len(input_ids) > max_len and not allow_context_truncation:
+        raise ValueError(
+            f"input length {len(input_ids)} exceeds context limit {max_len}; "
+            "trim the prompt or explicitly pass allow_context_truncation=True"
+        )
     tokens = list(input_ids)
     model.eval()
     for _ in range(max_new_tokens):

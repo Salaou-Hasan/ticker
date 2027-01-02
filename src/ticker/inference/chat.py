@@ -5,7 +5,7 @@ import argparse
 
 import torch
 
-from ..tokenizer.chat import DEFAULT_SYSTEM_PROMPT, render_chat
+from ..tokenizer.chat import DEFAULT_SYSTEM_PROMPT, fit_chat_messages, render_chat
 from ..tokenizer import TickerTokenizer
 from .generate import generate, load_model_for_inference
 
@@ -30,7 +30,15 @@ def main() -> int:
 
     def answer(user_text: str) -> str:
         messages.append({"role": "user", "content": user_text})
-        prompt = render_chat(messages, add_generation_prompt=True)
+        reserve = max(0, args.max_new_tokens)
+        fitted = fit_chat_messages(
+            tokenizer, messages, model.cfg.max_seq_len - reserve,
+            add_generation_prompt=True,
+        )
+        if fitted is None:
+            messages.pop()
+            return "[context limit reached: please start a new conversation or use a shorter prompt]"
+        prompt = render_chat(fitted, add_generation_prompt=True)
         ids = tokenizer.encode(prompt)
         out = generate(model, ids, max_new_tokens=args.max_new_tokens,
                        temperature=args.temperature, top_p=args.top_p, device=args.device)

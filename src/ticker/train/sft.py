@@ -17,7 +17,7 @@ from ..model import TransformerLM
 from .checkpoint import load_checkpoint, save_checkpoint
 from .distributed import (all_reduce_sum, cleanup_distributed, hardware_summary,
                           seed_everything, setup_distributed)
-from .optim import build_optimizer, set_lr
+from .optim import build_optimizer, lr_at_tokens, set_lr
 
 
 def _autocast(device, enabled: bool):
@@ -183,6 +183,10 @@ def train_sft(cfg: dict, *, base_checkpoint: str | Path, tokenizer_hash: str = "
     tokens_applied = 0
     starts = [0]
     max_tokens = int(cfg.get("max_tokens", 0)) if not smoke else 4096
+    tokens_per_epoch = sum(
+        sum(1 for x in r["labels"] if x != -100) for r in train_ds.rows
+    )
+    total_budget = max_tokens if max_tokens > 0 else max(1, tokens_per_epoch * epochs)
     log_every = int(cfg.get("logging", {}).get("log_every_steps", 20))
     eval_every = int(cfg.get("logging", {}).get("eval_every_steps", 200))
     save_every = int(cfg.get("checkpoint", {}).get("save_every_steps", 200))
@@ -233,7 +237,10 @@ def train_sft(cfg: dict, *, base_checkpoint: str | Path, tokenizer_hash: str = "
             global_tokens = int(all_reduce_sum(local_tokens, device))
             if global_tokens <= 0:
                 continue
-            lr = peak_lr * min(1.0, (step + 1) / max(1, warmup_frac * 100))
+            lr = lr_at_tokens(
+                min(total_budget, tokens_applied + global_tokens),
+                total_budget, peak_lr, warmup_frac, min_lr_ratio,
+            )
             set_lr(optimizer, lr)
             optimizer.zero_grad(set_to_none=True)
             loss_sum = 0.0

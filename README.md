@@ -35,6 +35,13 @@ code was removed for the fresh start. The new from-scratch pipeline lives under
   data builders. Generated `data/`, `runs/`, `tokenizer_sample/`, and `audit/`
   artifacts stay git-ignored.
 
+Additional modules: `src/ticker/evaluation/` (held-out perplexity, smoke
+diagnostics, generation probes, optional lm-evaluation-harness adapter),
+`src/ticker/rl/` (preference schema and token log-probability interface — no RL
+run claimed), `scripts/evaluate_base.py`, `scripts/t4_smoke.py`,
+`scripts/package_release.py`, and `scripts/verify_release.py`. See `docs/` for
+architecture, data card, training plan, RL readiness, and model card.
+
 Run local tests with:
 
 ```bash
@@ -45,8 +52,7 @@ Kaggle stages are built from tracked source into a self-contained notebook:
 
 ```bash
 python scripts/launch_kaggle.py --name ticker-v0-tokenizer \
-  --title "Ticker v0 tokenizer" --wait --timeout-min 600 -- \
-  python scripts/run_tokenizer_stage.py
+  --title "Ticker v0 tokenizer" --cmd python scripts/run_tokenizer_stage.py
 ```
 
 ## Dashboard

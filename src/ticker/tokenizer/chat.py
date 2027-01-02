@@ -28,6 +28,47 @@ def render_chat(messages: list[dict[str, str]], *, add_generation_prompt: bool =
     return "".join(parts)
 
 
+def fit_chat_messages(
+    tokenizer: TickerTokenizer,
+    messages: list[dict[str, str]],
+    max_tokens: int,
+    *,
+    add_generation_prompt: bool = True,
+) -> list[dict[str, str]] | None:
+    """Fit chat history into a token budget at message boundaries.
+
+    Drops oldest non-system turns in pairs, keeping the system message(s) and
+    the latest user turn intact. Returns None if even the minimal prompt
+    (system + latest user) exceeds the budget, so callers can return an
+    explicit context-limit message rather than corrupting role boundaries.
+    """
+    if max_tokens <= 0:
+        return None
+    system = [m for m in messages if m["role"] == "system"]
+    turns = [m for m in messages if m["role"] != "system"]
+
+    def fits(candidate: list[dict[str, str]]) -> bool:
+        rendered = render_chat(candidate, add_generation_prompt=add_generation_prompt)
+        return len(tokenizer.encode(rendered)) <= max_tokens
+
+    work = system + turns
+    if fits(work):
+        return work
+    # Drop oldest non-system messages, preferring to remove a complete pair so
+    # the remaining conversation still starts with a user turn.
+    trimmed = list(turns)
+    while len(trimmed) > 1:
+        if len(trimmed) >= 3:
+            trimmed = trimmed[2:]
+        else:
+            trimmed = trimmed[-1:]
+        work = system + trimmed
+        if fits(work):
+            return work
+    minimal = system + trimmed[-1:] if trimmed else system
+    return minimal if minimal and fits(minimal) else None
+
+
 def encode_chat_example(tokenizer: TickerTokenizer, messages: list[dict[str, str]],
                         *, max_len: int = 4096) -> dict:
     """Encode a multi-turn conversation; loss only on assistant content + end-turn.
