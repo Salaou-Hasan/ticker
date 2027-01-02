@@ -1,0 +1,35 @@
+# Official 1.2B-token pretraining run (fresh random init, Kaggle T4 x2 DDP).
+stage: pretrain
+run_id: ticker-v0-pretrain-1p2b
+seed: 1337
+model_config: configs/model.yaml
+data_config: configs/data.yaml
+tokenizer_dir: tokenizer
+train_tokens: 1200000000
+precision: fp16
+attention_backend: auto
+gradient_checkpointing: false
+batch:
+  micro_batch_per_gpu: 1
+  grad_accum_steps: 8
+  sequence_length: 4096
+optimizer:
+  name: adamw
+  lr: 3.0e-4
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.1
+  grad_clip: 1.0
+schedule:
+  warmup_fraction: 0.02
+  min_lr_ratio: 0.1
+  by: tokens
+logging:
+  log_every_tokens: 1000000
+  eval_every_tokens: 50000000
+  eval_batches: 32
+  save_every_tokens: 25000000
+checkpoint:
+  dir: checkpoints
+  keep_last: 1
+  keep_milestones_every_tokens: 200000000

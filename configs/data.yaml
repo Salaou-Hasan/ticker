@@ -1,0 +1,49 @@
+# Exact English-only pretraining mixture (targets are final-tokenizer tokens).
+language: en
+vocab_size: 32768
+sequence_length: 4096
+target_tokens: 1200000000
+validation_tokens: 12000000
+test_tokens: 12000000
+categories:
+  general_web:
+    share: 0.400
+    target_tokens: 480000000
+    source: mlfoundations/dclm-baseline-1.0
+    config: null
+    split: train
+  educational_web:
+    share: 0.250
+    target_tokens: 300000000
+    source: HuggingFaceFW/fineweb-edu
+    config: sample-10BT
+    split: train
+  math_stem:
+    share: 0.105
+    target_tokens: 126000000
+    source: HuggingFaceTB/finemath
+    config: finemath-4plus
+    split: train
+  code_education:
+    share: 0.095
+    target_tokens: 114000000
+    source: HuggingFaceTB/smollm-corpus
+    config: python-edu
+    split: train
+  technical_reference:
+    share: 0.075
+    target_tokens: 90000000
+    source: curated_technical_reference
+    config: null
+    split: train
+  synthetic_education:
+    share: 0.075
+    target_tokens: 90000000
+    source: HuggingFaceTB/smollm-corpus
+    config: cosmopedia-v2
+    split: train
+tokenizer_train_sample_tokens: 200000000
+language_confidence_threshold: 0.90
+min_doc_chars: 64
+min_doc_tokens: 32
+max_doc_chars: 200000

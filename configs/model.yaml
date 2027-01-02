@@ -1,0 +1,27 @@
+# Architecture A: dense causal decoder-only Transformer, fresh random init.
+name: ticker-v0
+architecture: dense_decoder_gqa_swiglu_rope_rmsnorm
+vocab_size: 32768
+max_seq_len: 4096
+n_layers: 20
+d_model: 768
+n_heads: 12
+n_kv_heads: 4
+head_dim: 64
+ffn_hidden: 2048
+ffn_type: swiglu
+norm: rmsnorm
+norm_eps: 1.0e-6
+rope_base: 10000.0
+rmsnorm: true
+qk_norm: false
+tie_embeddings: true
+bias: false
+dropout: 0.0
+attention_dropout: 0.0
+residual_dropout: 0.0
+moe: false
+mlp_bias: false
+init_std: 0.02
+output_init_std: 0.02
+residual_init_scaled: true

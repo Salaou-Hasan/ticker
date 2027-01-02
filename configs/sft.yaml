@@ -1,0 +1,18 @@
+# SFT is staged after base-model evaluation. Template is fixed now.
+stage: sft
+run_id: ticker-v0-sft-1
+base_checkpoint: checkpoints/pretrain-final.pt
+seed: 42
+precision: fp16
+max_seq_len: 4096
+assistant_only_loss: true
+chat_template: "<|system|>{system}<|end_turn|>\n<|user|>{user}<|end_turn|>\n<|assistant|>{assistant}<|end_turn|>\n"
+default_system_prompt: "You are a helpful English-language assistant."
+mixture:
+  smol_smoltalk: 0.60
+  oasst1_en: 0.25
+  openthoughts3_verified: 0.15
+optimizer:
+  lr: 5.0e-5
+  warmup_fraction: 0.03
+  weight_decay: 0.1
